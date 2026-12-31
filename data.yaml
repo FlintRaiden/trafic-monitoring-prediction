@@ -1,0 +1,13 @@
+names:
+- Ambulance
+- Bus
+- Car
+- Motorcycle
+- Truck
+nc: 5
+test: C:\Users\FahPutr\.cache\kagglehub\datasets\rahmasleam\cars-detection\versions\1\Cars
+  Detection\test\images
+train: C:\Users\FahPutr\.cache\kagglehub\datasets\rahmasleam\cars-detection\versions\1\Cars
+  Detection\train\images
+val: C:\Users\FahPutr\.cache\kagglehub\datasets\rahmasleam\cars-detection\versions\1\Cars
+  Detection\valid\images
