@@ -1,4 +1,4 @@
-"""Server Flask untuk Dashboard Monitoring & Prediksi Lalu Lintas Jl. Asia Afrika."""
+"""Server Flask Dashboard Traffic Monitor — Simpang Lima, Jl. Asia Afrika (YOLO + XGBoost)."""
 
 from __future__ import annotations
 
@@ -7,11 +7,9 @@ import io
 import socket
 import sys
 from pathlib import Path
-from typing import Generator
 
 from flask import Flask, Response, jsonify, render_template, request
 
-# Pastikan import lokal berjalan baik ketika dijalankan dari root repo maupun dari folder web/
 WEB_DIR = Path(__file__).resolve().parent
 if str(WEB_DIR) not in sys.path:
     sys.path.insert(0, str(WEB_DIR))
@@ -19,10 +17,15 @@ if str(WEB_DIR) not in sys.path:
 from config import Config, get_public_camera_config
 from database import get_current_traffic, get_history_traffic, get_stats, init_db
 from services.model_service import predict_traffic
+from services.yolo_service import (
+    generate_mjpeg_stream,
+    get_yolo_status,
+    open_video_capture,
+)
 
 
 def create_app() -> Flask:
-    """Inisialisasi aplikasi Flask beserta database SQLite."""
+    """Inisialisasi aplikasi Flask beserta database SQLite agregasi per menit."""
     app = Flask(
         __name__,
         template_folder=str(WEB_DIR / "templates"),
@@ -30,15 +33,13 @@ def create_app() -> Flask:
     )
     app.config.from_object(Config)
 
-    # Buat tabel & seed data awal bila kosong
     init_db()
 
     @app.route("/")
     def index():
-        camera_config = get_public_camera_config()
         return render_template(
             "dashboard.html",
-            camera_config=camera_config,
+            camera_config=get_public_camera_config(),
             refresh_interval=Config.REFRESH_INTERVAL_SEC,
         )
 
@@ -47,8 +48,9 @@ def create_app() -> Flask:
         return jsonify(
             {
                 "status": "ok",
-                "camera_mode": Config.CAMERA_MODE,
+                "stream_mode": Config.STREAM_MODE,
                 "database": get_stats(),
+                "yolo": get_yolo_status(),
             }
         )
 
@@ -59,17 +61,18 @@ def create_app() -> Flask:
     @app.route("/api/traffic/current")
     def api_traffic_current():
         try:
-            data = get_current_traffic()
-            return jsonify(data)
-        except Exception as exc:
-            return jsonify({"error": f"Gagal memuat data terkini: {exc}"}), 500
+            return jsonify(get_current_traffic())
+        except Exception:
+            app.logger.exception("Error pada GET /api/traffic/current")
+            return jsonify({"error": "Gagal memuat data lalu lintas terkini."}), 500
 
     @app.route("/api/traffic/history")
     def api_traffic_history():
         try:
             date_str = request.args.get("date")
-            range_str = request.args.get("range", "24h")
+            range_str = request.args.get("range", "1h")
             status = request.args.get("status")
+            source = request.args.get("source")
             sort_by = request.args.get("sort", "timestamp_desc")
             search = request.args.get("search")
 
@@ -84,40 +87,43 @@ def create_app() -> Flask:
                 date_str=date_str,
                 range_str=range_str,
                 status=status,
+                source=source,
                 sort_by=sort_by,
                 search=search,
                 page=page,
                 per_page=per_page,
             )
             return jsonify(result)
-        except Exception as exc:
-            return jsonify({"error": f"Gagal memuat data historis: {exc}"}), 500
+        except Exception:
+            app.logger.exception("Error pada GET /api/traffic/history")
+            return jsonify({"error": "Gagal memuat data historis."}), 500
 
     @app.route("/api/traffic/predict")
     def api_traffic_predict():
         try:
-            hours_raw = request.args.get("hours", "1")
-            hours = int(hours_raw) if hours_raw.isdigit() else 1
-            if hours not in {1, 3, 6}:
+            horizon_raw = request.args.get("horizon", "5")
+            horizon = int(horizon_raw) if horizon_raw.isdigit() else 0
+            if horizon not in {5, 10, 15}:
                 return (
                     jsonify(
                         {
-                            "error": "Parameter 'hours' hanya mendukung nilai 1, 3, atau 6."
+                            "error": "Parameter 'horizon' hanya mendukung nilai 5, 10, atau 15 (menit)."
                         }
                     ),
                     400,
                 )
-            result = predict_traffic(hours=hours)
-            return jsonify(result)
-        except Exception as exc:
-            return jsonify({"error": f"Gagal menjalankan prediksi: {exc}"}), 500
+            return jsonify(predict_traffic(horizon=horizon))
+        except Exception:
+            app.logger.exception("Error pada GET /api/traffic/predict")
+            return jsonify({"error": "Gagal menjalankan prediksi lalu lintas."}), 500
 
     @app.route("/api/traffic/export")
     def api_traffic_export():
         try:
             date_str = request.args.get("date")
-            range_str = request.args.get("range", "24h")
+            range_str = request.args.get("range", "1h")
             status = request.args.get("status")
+            source = request.args.get("source")
             sort_by = request.args.get("sort", "timestamp_desc")
             search = request.args.get("search")
 
@@ -125,12 +131,12 @@ def create_app() -> Flask:
                 date_str=date_str,
                 range_str=range_str,
                 status=status,
+                source=source,
                 sort_by=sort_by,
                 search=search,
             )
 
             output = io.StringIO()
-            # UTF-8 BOM agar karakter rapi saat dibuka di Microsoft Excel
             output.write("\ufeff")
             writer = csv.writer(output)
             writer.writerow(
@@ -139,9 +145,12 @@ def create_app() -> Flask:
                     "Hari",
                     "Motor",
                     "Mobil",
-                    "Kendaraan Besar",
+                    "Bus",
+                    "Truk",
                     "Total Kendaraan",
-                    "Status Kepadatan",
+                    "Kepadatan",
+                    "FPS",
+                    "Avg Confidence",
                     "Sumber",
                     "Catatan",
                 ]
@@ -153,17 +162,22 @@ def create_app() -> Flask:
                         row["day_name"],
                         row["motor"],
                         row["mobil"],
-                        row["kendaraan_besar"],
+                        row["bus"],
+                        row["truk"],
                         row["total"],
-                        row["status"],
+                        row["kepadatan"],
+                        row["fps"],
+                        row["avg_confidence"],
                         row["source"],
                         row["note"],
                     ]
                 )
 
             date_tag = date_str if date_str else (range_str or "all")
-            status_tag = f"_{status.lower()}" if status else ""
-            filename = f"traffic_asia_afrika_{date_tag}{status_tag}.csv"
+            status_tag = (
+                f"_{status.strip().lower()}" if status and status.strip() else ""
+            )
+            filename = f"traffic_simpang_lima_{date_tag}{status_tag}.csv"
 
             return Response(
                 output.getvalue(),
@@ -173,62 +187,30 @@ def create_app() -> Flask:
                     "Cache-Control": "no-store",
                 },
             )
-        except Exception as exc:
-            return jsonify({"error": f"Gagal mengekspor CSV: {exc}"}), 500
+        except Exception:
+            app.logger.exception("Error pada GET /api/traffic/export")
+            return jsonify({"error": "Gagal mengekspor data CSV."}), 500
 
     @app.route("/video_feed")
     def video_feed():
-        """Endpoint MJPEG (OpenCV) untuk mode CAMERA_MODE='mjpeg'.
+        """Endpoint MJPEG real-time (`?overlay=1|0`) untuk OpenCV + YOLO.
 
-        Jika OpenCV belum terpasang atau CAMERA_MJPEG_SOURCE kosong,
-        kembalikan 503 agar frontend otomatis berpindah ke video cadangan / simulasi.
+        Pembukaan `cv2.VideoCapture` dan pengecekan `isOpened()` dilakukan
+        SEBELUM mengembalikan Response streaming agar kegagalan sumber selalu
+        menghasilkan HTTP 503 JSON (bukan HTTP 200 kosong).
         """
-        source = Config.CAMERA_MJPEG_SOURCE
-        if not source:
-            return (
-                jsonify(
-                    {
-                        "error": "CAMERA_MJPEG_SOURCE belum dikonfigurasi di web/config.py atau .env"
-                    }
-                ),
-                503,
-            )
-        try:
-            import cv2  # type: ignore
-        except ImportError:
-            return (
-                jsonify(
-                    {
-                        "error": "OpenCV (opencv-python-headless) belum terpasang untuk mode MJPEG."
-                    }
-                ),
-                503,
-            )
+        overlay_param = request.args.get("overlay", "1").strip().lower()
+        overlay = overlay_param not in {"0", "false", "no", "off"}
 
-        cap_source: int | str = int(source) if source.isdigit() else source
-
-        def generate() -> Generator[bytes, None, None]:
-            cap = cv2.VideoCapture(cap_source)
-            try:
-                while cap.isOpened():
-                    ok, frame = cap.read()
-                    if not ok:
-                        break
-                    ok_enc, buf = cv2.imencode(".jpg", frame)
-                    if not ok_enc:
-                        continue
-                    yield (
-                        b"--frame\r\n"
-                        b"Content-Type: image/jpeg\r\n\r\n"
-                        + buf.tobytes()
-                        + b"\r\n"
-                    )
-            finally:
-                cap.release()
+        source = Config.CAMERA_MJPEG_SOURCE or Config.CAMERA_SOURCE_URL
+        cap, cv2_mod, err_msg = open_video_capture(source)
+        if cap is None or cv2_mod is None:
+            return jsonify({"error": err_msg or "Stream kamera tidak tersedia."}), 503
 
         return Response(
-            generate(),
+            generate_mjpeg_stream(cap, cv2_mod, overlay=overlay),
             mimetype="multipart/x-mixed-replace; boundary=frame",
+            headers={"Cache-Control": "no-store"},
         )
 
     return app
@@ -249,10 +231,10 @@ app = create_app()
 
 if __name__ == "__main__":
     local_ip = _detect_local_ip()
-    print("=" * 60)
-    print("Traffic Monitor — Jl. Asia Afrika, Bandung")
+    print("=" * 64)
+    print("Traffic Monitor — Simpang Lima, Jl. Asia Afrika (YOLO + XGBoost)")
     print(f"Local URL : http://127.0.0.1:{Config.PORT}")
     print(f"LAN / HP  : http://{local_ip}:{Config.PORT}")
-    print(f"CCTV Mode : {Config.CAMERA_MODE.upper()}")
-    print("=" * 60)
+    print(f"Stream    : {Config.STREAM_MODE.upper()} | Interval Poll: {Config.REFRESH_INTERVAL_SEC}s")
+    print("=" * 64)
     app.run(host=Config.HOST, port=Config.PORT, debug=Config.DEBUG, threaded=True)

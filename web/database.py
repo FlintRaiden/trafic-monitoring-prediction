@@ -1,4 +1,4 @@
-"""Layer akses database SQLite (siap migrasi ke MySQL) + seeder realistis."""
+"""Layer akses database SQLite agregasi per menit (siap migrasi MySQL) + seeder."""
 
 from __future__ import annotations
 
@@ -12,8 +12,28 @@ from typing import Any
 from config import Config, classify_density
 
 ALLOWED_STATUSES = {"Lancar", "Padat", "Macet"}
-
+ALLOWED_SOURCES = {"yolo", "simulasi"}
 HARI_ID = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+
+REQUIRED_COLUMNS = {
+    "id",
+    "timestamp",
+    "motor",
+    "mobil",
+    "bus",
+    "truk",
+    "total",
+    "kepadatan",
+    "fps",
+    "avg_confidence",
+    "source",
+    "note",
+}
+
+
+def _escape_like(term: str) -> str:
+    """Escape karakter wildcard SQL LIKE (\\, %, _) agar pencarian aman & akurat."""
+    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
@@ -27,15 +47,18 @@ def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
 
 
 def init_db(db_path: Path | None = None) -> None:
-    """Buat tabel traffic_logs jika belum ada dan seed data awal bila kosong.
-
-    Catatan migrasi MySQL:
-    - Ganti `INTEGER PRIMARY KEY AUTOINCREMENT` -> `INT AUTO_INCREMENT PRIMARY KEY`
-    - Ganti `TEXT` timestamp -> `DATETIME` (indeks tetap sama)
-    - Ganti placeholder `?` pada query -> `%s`
-    """
+    """Buat/migrasi tabel traffic_logs agregasi per menit dan seed data bila kosong."""
     conn = get_connection(db_path)
     try:
+        # Cek apakah tabel lama (skema per jam 3-kelas) ada — jika ya, recreate bersih
+        existing_cols = {
+            row["name"]
+            for row in conn.execute("PRAGMA table_info(traffic_logs);").fetchall()
+        }
+        if existing_cols and not REQUIRED_COLUMNS.issubset(existing_cols):
+            conn.execute("DROP TABLE IF EXISTS traffic_logs;")
+            conn.commit()
+
         conn.execute(
             """
             CREATE TABLE IF NOT EXISTS traffic_logs (
@@ -43,10 +66,13 @@ def init_db(db_path: Path | None = None) -> None:
                 timestamp TEXT NOT NULL UNIQUE,
                 motor INTEGER NOT NULL CHECK (motor >= 0),
                 mobil INTEGER NOT NULL CHECK (mobil >= 0),
-                kendaraan_besar INTEGER NOT NULL CHECK (kendaraan_besar >= 0),
+                bus INTEGER NOT NULL CHECK (bus >= 0),
+                truk INTEGER NOT NULL CHECK (truk >= 0),
                 total INTEGER NOT NULL CHECK (total >= 0),
-                status TEXT NOT NULL CHECK (status IN ('Lancar', 'Padat', 'Macet')),
-                source TEXT NOT NULL DEFAULT 'simulated',
+                kepadatan TEXT NOT NULL CHECK (kepadatan IN ('Lancar', 'Padat', 'Macet')),
+                fps REAL NOT NULL DEFAULT 0.0,
+                avg_confidence REAL NOT NULL DEFAULT 0.0,
+                source TEXT NOT NULL DEFAULT 'simulasi',
                 note TEXT DEFAULT ''
             );
             """
@@ -55,142 +81,114 @@ def init_db(db_path: Path | None = None) -> None:
             "CREATE INDEX IF NOT EXISTS idx_traffic_timestamp ON traffic_logs(timestamp);"
         )
         conn.execute(
-            "CREATE INDEX IF NOT EXISTS idx_traffic_status ON traffic_logs(status);"
+            "CREATE INDEX IF NOT EXISTS idx_traffic_kepadatan ON traffic_logs(kepadatan);"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_traffic_source ON traffic_logs(source);"
         )
         conn.commit()
 
         count = conn.execute("SELECT COUNT(*) FROM traffic_logs;").fetchone()[0]
         if count == 0:
-            seed_dummy_data(conn, days=Config.SEED_DAYS)
+            seed_dummy_data(conn, minutes=Config.SEED_MINUTES)
     finally:
         conn.close()
 
 
-def _hourly_base_volume(hour: int, weekday: int) -> tuple[float, str]:
-    """Profil volume kendaraan/jam realistis di Jl. Asia Afrika, Bandung.
+def _minute_base_volume(dt: datetime) -> tuple[float, str]:
+    """Profil volume kendaraan/menit realistis di Simpang Lima — Jl. Asia Afrika."""
+    hour = dt.hour
+    minute = dt.minute
+    is_weekend = dt.weekday() >= 5
 
-    weekday: 0=Senin .. 6=Minggu
-    """
-    is_weekend = weekday >= 5
-    is_friday_or_sat = weekday in {4, 5}
+    if 0 <= hour <= 4:
+        base, note = 7.5, "Arus dini hari lengang"
+    elif 5 <= hour <= 6:
+        base, note = (12.0 if is_weekend else 17.5), "Arus pagi mulai meningkat"
+    elif 7 <= hour <= 9:
+        base, note = (19.0 if is_weekend else 31.0), "Puncak pagi menuju pusat kota"
+    elif 10 <= hour <= 11:
+        base, note = (23.0 if is_weekend else 22.0), "Aktivitas bisnis & perkantoran"
+    elif 12 <= hour <= 13:
+        base, note = (27.0 if is_weekend else 28.5), "Arus ramai jam makan siang"
+    elif 14 <= hour <= 15:
+        base, note = (25.0 if is_weekend else 24.0), "Arus siang cenderung stabil"
+    elif 16 <= hour <= 18:
+        base, note = (32.0 if is_weekend else 35.5), "Puncak sore Simpang Lima"
+    elif 19 <= hour <= 20:
+        base, note = (29.0 if is_weekend else 24.5), "Arus malam kawasan Asia Afrika"
+    elif 21 <= hour <= 22:
+        base, note = (19.0 if is_weekend else 15.0), "Kepadatan malam berangsur turun"
+    else:
+        base, note = 10.5, "Arus akhir malam lancar"
 
-    weekday_profile = {
-        0: (140, "Arus dini hari lengang"),
-        1: (100, "Arus dini hari sangat lengang"),
-        2: (80, "Arus dini hari sangat lengang"),
-        3: (90, "Arus menjelang subuh sepi"),
-        4: (130, "Aktivitas pasar pagi mulai muncul"),
-        5: (240, "Pergerakan awal pekerja & warga"),
-        6: (420, "Arus berangkat kerja meningkat"),
-        7: (640, "Puncak pagi menuju pusat kota"),
-        8: (760, "Puncak jam kerja pagi"),
-        9: (610, "Kepadatan pagi berangsur stabil"),
-        10: (480, "Aktivitas bisnis & perkantoran"),
-        11: (530, "Pergerakan menjelang jam makan siang"),
-        12: (670, "Puncak aktivitas makan siang"),
-        13: (590, "Arus kembali pasca istirahat siang"),
-        14: (500, "Lalu lintas siang cenderung ramai lancar"),
-        15: (560, "Arus sore mulai meningkat"),
-        16: (720, "Puncak awal pulang kantor"),
-        17: (870, "Puncak kemacetan pulang kerja"),
-        18: (810, "Arus padat kawasan wisata Asia Afrika"),
-        19: (660, "Ramai pengunjung kuliner & Alun-Alun"),
-        20: (520, "Arus malam ramai lancar"),
-        21: (410, "Pengunjung malam mulai berkurang"),
-        22: (290, "Lalu lintas malam lengang"),
-        23: (200, "Arus akhir malam lancar"),
-    }
-
-    weekend_profile = {
-        0: (210, "Arus malam akhir pekan masih terlihat"),
-        1: (140, "Arus dini hari akhir pekan"),
-        2: (100, "Arus dini hari lengang"),
-        3: (90, "Arus dini hari sepi"),
-        4: (110, "Arus menjelang subuh sepi"),
-        5: (170, "Aktivitas olahraga pagi"),
-        6: (260, "Arus pagi akhir pekan santai"),
-        7: (340, "Kunjungan wisata pagi mulai tiba"),
-        8: (430, "Peningkatan arus wisata pusat kota"),
-        9: (520, "Kawasan Braga & Asia Afrika ramai"),
-        10: (610, "Wisatawan luar kota mulai padat"),
-        11: (670, "Puncak siang akhir pekan"),
-        12: (710, "Area kuliner & Alun-Alun padat"),
-        13: (680, "Wisatawan siang tetap tinggi"),
-        14: (640, "Arus siang padat"),
-        15: (690, "Persiapan sore di koridor heritage"),
-        16: (780, "Puncak sore akhir pekan"),
-        17: (860, "Kemacetan sore kawasan wisata"),
-        18: (910, "Puncak malam akhir pekan Asia Afrika"),
-        19: (830, "Ramai pejalan kaki & kendaraan wisata"),
-        20: (700, "Aktivitas malam minggu masih padat"),
-        21: (540, "Arus malam berangsur terurai"),
-        22: (360, "Pengunjung malam mulai pulang"),
-        23: (250, "Arus akhir malam kembali lancar"),
-    }
-
-    base, note = (
-        weekend_profile[hour] if is_weekend else weekday_profile[hour]
-    )
-    if is_friday_or_sat and 18 <= hour <= 22:
-        base *= 1.09
-    elif weekday == 0 and 7 <= hour <= 9:
-        base *= 1.06
-    return base, note
+    # Gelombang siklus lampu merah Simpang Lima (~4-6 menit)
+    signal_wave = 1.0 + 0.14 * math.sin((minute / 14.0) * math.pi * 2)
+    return base * signal_wave, note
 
 
-def seed_dummy_data(conn: sqlite3.Connection, days: int = 7) -> int:
-    """Isi data dummy realistis lintas beberapa hari & jam puncak/sepi.
-
-    Menghasilkan minimal 96 baris (default: 7 hari penuh sebelumnya + hari ini
-    hingga jam sekarang, ~170-192 baris).
-    """
-    rng = random.Random(20260401)
-    now = datetime.now().replace(minute=0, second=0, microsecond=0)
-    # Minimal 7 hari penuh ke belakang hingga jam berjalan sekarang
-    start_dt = (now - timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+def seed_dummy_data(conn: sqlite3.Connection, minutes: int = 180) -> int:
+    """Isi data dummy realistis per menit (default 181 baris: 3 jam terakhir)."""
+    rng = random.Random(20261231)
+    now = datetime.now().replace(second=0, microsecond=0)
+    total_minutes = max(180, minutes)
+    start_dt = now - timedelta(minutes=total_minutes)
 
     rows: list[tuple[Any, ...]] = []
     current = start_dt
     idx = 0
     while current <= now:
-        base, note = _hourly_base_volume(current.hour, current.weekday())
-        # Variasi halus berbasis gelombang + noise acak terkontrol
-        wave = 1.0 + 0.08 * math.sin(idx * 0.45)
-        jitter = rng.uniform(0.88, 1.13)
-        total_est = max(45, int(round(base * wave * jitter)))
+        base, base_note = _minute_base_volume(current)
+        # Variasi gelombang agar seluruh status Lancar, Padat, dan Macet muncul alami
+        trend_wave = 1.0 + 0.34 * math.sin(idx * 0.085) + 0.16 * math.cos(idx * 0.21)
+        jitter = rng.uniform(0.86, 1.15)
+        total_est = max(4, int(round(base * trend_wave * jitter)))
 
-        # Komposisi realistis Kota Bandung: mayoritas motor
-        motor_ratio = rng.uniform(0.57, 0.65)
-        besar_ratio = rng.uniform(0.05, 0.09)
-        if 0 <= current.hour <= 5:
-            besar_ratio = rng.uniform(0.08, 0.14)  # lebih banyak truk logistik dini hari
+        # Proporsi 4 kelas YOLO khas Kota Bandung
+        motor_ratio = rng.uniform(0.54, 0.64)
+        bus_ratio = rng.uniform(0.03, 0.07)
+        truk_ratio = rng.uniform(0.03, 0.06)
 
-        motor = max(20, int(round(total_est * motor_ratio)))
-        kendaraan_besar = max(2, int(round(total_est * besar_ratio)))
-        mobil = max(15, total_est - motor - kendaraan_besar)
-        total = motor + mobil + kendaraan_besar
-        status = classify_density(total)
+        motor = max(2, int(round(total_est * motor_ratio)))
+        bus = max(0, int(round(total_est * bus_ratio)))
+        truk = max(0, int(round(total_est * truk_ratio)))
+        mobil = max(1, total_est - motor - bus - truk)
+        total = motor + mobil + bus + truk
+
+        kepadatan = classify_density(total)
+        fps = round(rng.uniform(16.4, 28.2) - (2.4 if kepadatan == "Macet" else 0.0), 1)
+        avg_conf = round(rng.uniform(0.68, 0.89), 2)
+
+        if kepadatan == "Macet":
+            note = "Antrean padat di lengan Simpang Lima"
+        elif kepadatan == "Lancar":
+            note = "Aliran kendaraan terkendali lancar"
+        else:
+            note = base_note
 
         rows.append(
             (
                 current.strftime("%Y-%m-%d %H:%M:%S"),
                 motor,
                 mobil,
-                kendaraan_besar,
+                bus,
+                truk,
                 total,
-                status,
-                "seed_dummy",
+                kepadatan,
+                fps,
+                avg_conf,
+                "simulasi",
                 note,
             )
         )
-        current += timedelta(hours=1)
+        current += timedelta(minutes=1)
         idx += 1
 
     conn.executemany(
         """
         INSERT OR IGNORE INTO traffic_logs
-            (timestamp, motor, mobil, kendaraan_besar, total, status, source, note)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+            (timestamp, motor, mobil, bus, truk, total, kepadatan, fps, avg_confidence, source, note)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """,
         rows,
     )
@@ -201,26 +199,31 @@ def seed_dummy_data(conn: sqlite3.Connection, days: int = 7) -> int:
 def _format_row(row: sqlite3.Row) -> dict[str, Any]:
     ts_str = row["timestamp"]
     dt = datetime.strptime(ts_str, "%Y-%m-%d %H:%M:%S")
+    kepadatan = row["kepadatan"]
     return {
-        "id": row["id"],
+        "id": int(row["id"]),
         "timestamp": ts_str,
         "date": dt.strftime("%Y-%m-%d"),
         "time": dt.strftime("%H:%M"),
         "day_name": HARI_ID[dt.weekday()],
-        "label_short": f"{dt.strftime('%H:%M')}",
+        "label_short": dt.strftime("%H:%M"),
         "label_full": f"{dt.strftime('%d/%m')} {dt.strftime('%H:%M')}",
         "motor": int(row["motor"]),
         "mobil": int(row["mobil"]),
-        "kendaraan_besar": int(row["kendaraan_besar"]),
+        "bus": int(row["bus"]),
+        "truk": int(row["truk"]),
         "total": int(row["total"]),
-        "status": row["status"],
+        "kepadatan": kepadatan,
+        "status": kepadatan,
+        "fps": round(float(row["fps"]), 1),
+        "avg_confidence": round(float(row["avg_confidence"]), 2),
         "source": row["source"],
         "note": row["note"] or "",
     }
 
 
 def get_current_traffic(db_path: Path | None = None) -> dict[str, Any]:
-    """Ambil rekaman lalu lintas terbaru beserta delta dibanding jam sebelumnya."""
+    """Ambil rekaman lalu lintas menit terbaru beserta delta dibanding menit sebelumnya."""
     conn = get_connection(db_path)
     try:
         rows = conn.execute(
@@ -232,20 +235,28 @@ def get_current_traffic(db_path: Path | None = None) -> dict[str, Any]:
         ).fetchall()
 
         if not rows:
-            now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+            now_dt = datetime.now().replace(second=0, microsecond=0)
+            now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
             return {
                 "timestamp": now_str,
-                "date": now_str[:10],
-                "time": now_str[11:16],
-                "day_name": HARI_ID[datetime.now().weekday()],
+                "date": now_dt.strftime("%Y-%m-%d"),
+                "time": now_dt.strftime("%H:%M"),
+                "day_name": HARI_ID[now_dt.weekday()],
+                "label_short": now_dt.strftime("%H:%M"),
+                "label_full": f"{now_dt.strftime('%d/%m')} {now_dt.strftime('%H:%M')}",
                 "motor": 0,
                 "mobil": 0,
-                "kendaraan_besar": 0,
+                "bus": 0,
+                "truk": 0,
                 "total": 0,
+                "kepadatan": "Lancar",
                 "status": "Lancar",
                 "delta_persen": 0.0,
                 "prev_total": 0,
                 "daily_avg": 0,
+                "daily_max": 0,
+                "fps": 0.0,
+                "avg_confidence": 0.0,
                 "source": "empty",
                 "note": "Belum ada data",
             }
@@ -257,8 +268,7 @@ def get_current_traffic(db_path: Path | None = None) -> dict[str, Any]:
         else:
             delta_persen = 0.0
 
-        # Rata-rata hari yang sama untuk konteks modal/panel
-        avg_row = conn.execute(
+        agg_row = conn.execute(
             """
             SELECT AVG(total) AS avg_total, MAX(total) AS max_total
             FROM traffic_logs
@@ -269,8 +279,8 @@ def get_current_traffic(db_path: Path | None = None) -> dict[str, Any]:
 
         latest["delta_persen"] = delta_persen
         latest["prev_total"] = prev_total
-        latest["daily_avg"] = int(round(avg_row["avg_total"] or latest["total"]))
-        latest["daily_max"] = int(avg_row["max_total"] or latest["total"])
+        latest["daily_avg"] = int(round(agg_row["avg_total"] or latest["total"]))
+        latest["daily_max"] = int(agg_row["max_total"] or latest["total"])
         return latest
     finally:
         conn.close()
@@ -294,21 +304,21 @@ def _resolve_sort(sort_param: str | None) -> str:
 
 def get_history_traffic(
     date_str: str | None = None,
-    range_str: str | None = "24h",
+    range_str: str | None = "1h",
     status: str | None = None,
+    source: str | None = None,
     sort_by: str | None = "timestamp_desc",
     search: str | None = None,
     page: int | None = None,
     per_page: int | None = None,
     db_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Query data historis fleksibel untuk grafik, tabel terpaginasi, dan export CSV."""
+    """Query data historis per menit untuk grafik, tabel terpaginasi, dan export CSV."""
     conn = get_connection(db_path)
     try:
         where_clauses: list[str] = []
         params: list[Any] = []
 
-        # Validasi tanggal bila diberikan
         target_date: datetime | None = None
         if date_str:
             try:
@@ -316,11 +326,11 @@ def get_history_traffic(
             except ValueError:
                 target_date = None
 
-        norm_range = (range_str or "24h").strip().lower()
+        norm_range = (range_str or "1h").strip().lower()
+        range_minutes_map = {"15m": 14, "1h": 59, "3h": 179}
 
         if target_date is not None:
-            if norm_range == "6h":
-                # Ambil titik terakhir pada tanggal tersebut lalu mundur 6 jam
+            if norm_range in range_minutes_map:
                 end_row = conn.execute(
                     """
                     SELECT MAX(timestamp) AS max_ts FROM traffic_logs
@@ -330,7 +340,7 @@ def get_history_traffic(
                 ).fetchone()
                 if end_row and end_row["max_ts"]:
                     end_dt = datetime.strptime(end_row["max_ts"], "%Y-%m-%d %H:%M:%S")
-                    start_dt = end_dt - timedelta(hours=5)
+                    start_dt = end_dt - timedelta(minutes=range_minutes_map[norm_range])
                     where_clauses.append("timestamp BETWEEN ? AND ?")
                     params.extend(
                         [
@@ -341,11 +351,16 @@ def get_history_traffic(
                 else:
                     where_clauses.append("substr(timestamp, 1, 10) = ?")
                     params.append(target_date.strftime("%Y-%m-%d"))
-            elif norm_range == "7d":
-                end_dt = target_date.replace(hour=23, minute=59, second=59)
-                start_dt = (target_date - timedelta(days=6)).replace(
-                    hour=0, minute=0, second=0
-                )
+            elif norm_range != "all":
+                where_clauses.append("substr(timestamp, 1, 10) = ?")
+                params.append(target_date.strftime("%Y-%m-%d"))
+        else:
+            latest_row = conn.execute(
+                "SELECT MAX(timestamp) AS max_ts FROM traffic_logs;"
+            ).fetchone()
+            if latest_row and latest_row["max_ts"] and norm_range in range_minutes_map:
+                end_dt = datetime.strptime(latest_row["max_ts"], "%Y-%m-%d %H:%M:%S")
+                start_dt = end_dt - timedelta(minutes=range_minutes_map[norm_range])
                 where_clauses.append("timestamp BETWEEN ? AND ?")
                 params.extend(
                     [
@@ -353,83 +368,58 @@ def get_history_traffic(
                         end_dt.strftime("%Y-%m-%d %H:%M:%S"),
                     ]
                 )
-            elif norm_range == "all":
-                pass
-            else:  # 24h
-                where_clauses.append("substr(timestamp, 1, 10) = ?")
-                params.append(target_date.strftime("%Y-%m-%d"))
-        else:
-            latest_row = conn.execute(
-                "SELECT MAX(timestamp) AS max_ts FROM traffic_logs;"
-            ).fetchone()
-            if latest_row and latest_row["max_ts"]:
-                end_dt = datetime.strptime(latest_row["max_ts"], "%Y-%m-%d %H:%M:%S")
-                if norm_range == "6h":
-                    start_dt = end_dt - timedelta(hours=5)
-                    where_clauses.append("timestamp BETWEEN ? AND ?")
-                    params.extend(
-                        [
-                            start_dt.strftime("%Y-%m-%d %H:%M:%S"),
-                            end_dt.strftime("%Y-%m-%d %H:%M:%S"),
-                        ]
-                    )
-                elif norm_range == "24h":
-                    start_dt = end_dt - timedelta(hours=23)
-                    where_clauses.append("timestamp BETWEEN ? AND ?")
-                    params.extend(
-                        [
-                            start_dt.strftime("%Y-%m-%d %H:%M:%S"),
-                            end_dt.strftime("%Y-%m-%d %H:%M:%S"),
-                        ]
-                    )
-                elif norm_range == "7d":
-                    start_dt = end_dt - timedelta(days=7)
-                    where_clauses.append("timestamp BETWEEN ? AND ?")
-                    params.extend(
-                        [
-                            start_dt.strftime("%Y-%m-%d %H:%M:%S"),
-                            end_dt.strftime("%Y-%m-%d %H:%M:%S"),
-                        ]
-                    )
 
-        if status and status.strip() in ALLOWED_STATUSES:
-            where_clauses.append("status = ?")
-            params.append(status.strip())
+        # Normalisasi huruf status (mis. "macet" / "PADAT" -> "Macet" / "Padat")
+        norm_status = status.strip().capitalize() if status and status.strip() else ""
+        if norm_status in ALLOWED_STATUSES:
+            where_clauses.append("kepadatan = ?")
+            params.append(norm_status)
 
+        # Filter opsional sumber data ("yolo" | "simulasi")
+        norm_source = source.strip().lower() if source and source.strip() else ""
+        if norm_source in ALLOWED_SOURCES:
+            where_clauses.append("LOWER(source) = ?")
+            params.append(norm_source)
+
+        # Escape wildcard (\, %, _) pada LIKE agar pencarian akurat
         if search and search.strip():
-            q = f"%{search.strip().lower()}%"
+            escaped = _escape_like(search.strip().lower())
+            q = f"%{escaped}%"
             where_clauses.append(
-                "(LOWER(timestamp) LIKE ? OR LOWER(status) LIKE ? OR LOWER(note) LIKE ? "
-                "OR CAST(total AS TEXT) LIKE ?)"
+                "(LOWER(timestamp) LIKE ? ESCAPE '\\' "
+                "OR LOWER(kepadatan) LIKE ? ESCAPE '\\' "
+                "OR LOWER(source) LIKE ? ESCAPE '\\' "
+                "OR LOWER(note) LIKE ? ESCAPE '\\' "
+                "OR CAST(total AS TEXT) LIKE ? ESCAPE '\\')"
             )
-            params.extend([q, q, q, q])
+            params.extend([q, q, q, q, q])
 
         where_sql = f"WHERE {' AND '.join(where_clauses)}" if where_clauses else ""
         order_sql = _resolve_sort(sort_by)
 
-        # Total keseluruhan sebelum paginasi
         total_count = conn.execute(
             f"SELECT COUNT(*) FROM traffic_logs {where_sql};",
             params,
         ).fetchone()[0]
 
-        # Ringkasan agregat untuk komposisi kendaraan & statistik
         summary_row = conn.execute(
             f"""
             SELECT
                 COALESCE(SUM(motor), 0) AS sum_motor,
                 COALESCE(SUM(mobil), 0) AS sum_mobil,
-                COALESCE(SUM(kendaraan_besar), 0) AS sum_besar,
+                COALESCE(SUM(bus), 0) AS sum_bus,
+                COALESCE(SUM(truk), 0) AS sum_truk,
                 COALESCE(SUM(total), 0) AS sum_total,
                 COALESCE(AVG(total), 0) AS avg_total,
                 COALESCE(MAX(total), 0) AS max_total,
-                COALESCE(MIN(total), 0) AS min_total
+                COALESCE(MIN(total), 0) AS min_total,
+                COALESCE(AVG(fps), 0) AS avg_fps,
+                COALESCE(AVG(avg_confidence), 0) AS avg_conf
             FROM traffic_logs {where_sql};
             """,
             params,
         ).fetchone()
 
-        # Ambil data sesuai paginasi (opsional)
         query_sql = f"SELECT * FROM traffic_logs {where_sql} ORDER BY {order_sql}"
         query_params = list(params)
         current_page = 1
@@ -449,7 +439,6 @@ def get_history_traffic(
         rows = conn.execute(query_sql, query_params).fetchall()
         records = [_format_row(r) for r in rows]
 
-        # Cari juga batas tanggal tersedia untuk UX date picker
         bounds = conn.execute(
             "SELECT MIN(substr(timestamp,1,10)) AS min_date, MAX(substr(timestamp,1,10)) AS max_date FROM traffic_logs;"
         ).fetchone()
@@ -459,11 +448,14 @@ def get_history_traffic(
             "summary": {
                 "motor": int(summary_row["sum_motor"]),
                 "mobil": int(summary_row["sum_mobil"]),
-                "kendaraan_besar": int(summary_row["sum_besar"]),
+                "bus": int(summary_row["sum_bus"]),
+                "truk": int(summary_row["sum_truk"]),
                 "total": int(summary_row["sum_total"]),
-                "avg_total": int(round(summary_row["avg_total"])),
+                "avg_total": round(float(summary_row["avg_total"]), 1),
                 "max_total": int(summary_row["max_total"]),
                 "min_total": int(summary_row["min_total"]),
+                "avg_fps": round(float(summary_row["avg_fps"]), 1),
+                "avg_confidence": round(float(summary_row["avg_conf"]), 2),
                 "records_count": int(total_count),
             },
             "pagination": {
@@ -479,7 +471,8 @@ def get_history_traffic(
             "filters": {
                 "date": date_str or "",
                 "range": norm_range,
-                "status": status or "",
+                "status": norm_status if norm_status in ALLOWED_STATUSES else "",
+                "source": norm_source if norm_source in ALLOWED_SOURCES else "",
                 "sort": sort_by or "timestamp_desc",
                 "search": search or "",
             },
@@ -488,8 +481,10 @@ def get_history_traffic(
         conn.close()
 
 
-def get_recent_records(limit: int = 48, db_path: Path | None = None) -> list[dict[str, Any]]:
-    """Ambil N rekaman terakhir secara kronologis (lama -> baru) untuk model prediksi."""
+def get_recent_records(
+    limit: int = 60, db_path: Path | None = None
+) -> list[dict[str, Any]]:
+    """Ambil N rekaman menit terakhir secara kronologis (lama -> baru) untuk XGBoost."""
     conn = get_connection(db_path)
     try:
         rows = conn.execute(

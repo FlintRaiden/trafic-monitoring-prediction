@@ -1,7 +1,7 @@
 /* ==========================================================================
-   Traffic Monitor — Jl. Asia Afrika, Bandung
-   Warm Daylight Civic / Editorial Urban Mobility Theme
-   Flat, crisp, accessible (WCAG AA), zero blur glassmorphism, zero neon.
+   Traffic Monitor — Simpang Lima, Jl. Asia Afrika, Bandung
+   Warm Daylight Civic / Editorial Urban Mobility Theme (YOLO + XGBoost)
+   WCAG AA contrast compliant, zero glassmorphism blur, zero neon/pink.
    ========================================================================== */
 
 :root {
@@ -12,20 +12,24 @@
   --border: #e4e2da;
   --border-subtle: #eeede8;
   --border-strong: #d3d0c6;
+  --border-strong-hover: #b9b5aa;
 
   --text-primary: #181a18;
-  --text-secondary: #636761;
-  --text-tertiary: #8b8f87;
+  --text-secondary: #636761;   /* ~5.7:1 on #FFFFFF (WCAG AA) */
+  --text-tertiary: #6e726b;    /* ~4.8:1 on #FFFFFF (WCAG AA) */
 
   --accent: #0f766e;
   --accent-hover: #115e59;
   --accent-tint: #f0fdfa;
   --accent-border: #99f6e4;
 
+  /* 4 YOLO Vehicle Class Colors */
   --series-motor: #0f766e;
   --series-mobil: #334155;
-  --series-besar: #d97706;
+  --series-bus: #d97706;
+  --series-truk: #7c2d12;
 
+  /* Traffic Density Status (WCAG AA) */
   --status-lancar-text: #15803d;
   --status-lancar-dot: #16a34a;
   --status-lancar-bg: #dcfce7;
@@ -65,7 +69,7 @@ body {
   overflow-x: hidden;
 }
 
-/* Subtle light scrollbar */
+/* Subtle light scrollbar using CSS variables (#16) */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -74,11 +78,11 @@ body {
   background: var(--bg);
 }
 ::-webkit-scrollbar-thumb {
-  background: #d3d0c6;
+  background: var(--border-strong);
   border-radius: 9999px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #b9b5aa;
+  background: var(--border-strong-hover);
 }
 
 .tabular-nums {
@@ -289,7 +293,7 @@ select:focus-visible,
   background-color: var(--track);
 }
 
-/* Flat KPI Strip Category Cell (no inner rounded cards, hairline divided) */
+/* Flat KPI Strip Category Cell (hairline divided, zero nested card borders) */
 .kpi-strip-btn {
   background: transparent;
   transition: background-color 180ms var(--ease-smooth);
@@ -303,7 +307,7 @@ select:focus-visible,
   box-shadow: inset 0 -2px 0 var(--cat-color, var(--accent));
 }
 
-/* Minimal Filter / Toggle Chips */
+/* Minimal Filter / Toggle Chips (using CSS variables #16) */
 .chip-btn {
   border: 1px solid var(--border);
   background-color: var(--surface);
@@ -320,10 +324,9 @@ select:focus-visible,
 .chip-btn.is-active {
   background-color: var(--accent);
   border-color: var(--accent);
-  color: #ffffff;
+  color: var(--surface);
 }
 
-/* Status filter active states match semantic palette cleanly */
 .chip-btn[data-status='Lancar'].is-active {
   background-color: var(--status-lancar-bg);
   border-color: #86efac;
@@ -340,23 +343,50 @@ select:focus-visible,
   color: var(--status-macet-text);
 }
 
-/* Subtle series toggle pills (light outline when active) */
+/* Series toggle pills — WCAG AA contrast >= 4.5:1 even when inactive (#13) */
 .series-chip {
   border: 1px solid var(--border);
   background-color: var(--surface);
-  color: var(--text-tertiary);
+  color: var(--text-secondary);
+  opacity: 0.88;
   transition: color 180ms var(--ease-smooth),
               border-color 180ms var(--ease-smooth),
-              background-color 180ms var(--ease-smooth);
+              background-color 180ms var(--ease-smooth),
+              opacity 180ms var(--ease-smooth);
 }
 .series-chip:hover {
   color: var(--text-primary);
   border-color: var(--border-strong);
+  opacity: 1;
 }
 .series-chip.is-active {
   color: var(--text-primary);
   border-color: var(--border-strong);
   background-color: var(--surface-subtle);
+  opacity: 1;
+}
+.series-chip:not(.is-active) {
+  text-decoration: line-through;
+  text-decoration-color: var(--border-strong-hover);
+}
+
+/* Toggle pill for Box Deteksi */
+.overlay-toggle-btn {
+  border: 1px solid var(--border);
+  background-color: var(--surface);
+  color: var(--text-secondary);
+  transition: color 180ms var(--ease-smooth),
+              border-color 180ms var(--ease-smooth),
+              background-color 180ms var(--ease-smooth);
+}
+.overlay-toggle-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text-primary);
+}
+.overlay-toggle-btn[aria-pressed='true'] {
+  background-color: var(--accent-tint);
+  border-color: var(--accent);
+  color: var(--accent);
 }
 
 /* Collapsible camera info drawer */
@@ -370,7 +400,7 @@ select:focus-visible,
               transform 200ms var(--ease-smooth);
 }
 .collapse-panel.is-open {
-  max-height: 360px;
+  max-height: 400px;
   opacity: 1;
   transform: translateY(0);
 }
@@ -478,7 +508,8 @@ div[id^='section-'] {
   .modal-dialog,
   .kpi-strip-btn,
   .chip-btn,
-  .series-chip {
+  .series-chip,
+  .overlay-toggle-btn {
     transition-duration: 0.01ms !important;
   }
   .toast-item {

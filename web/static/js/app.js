@@ -1,36 +1,39 @@
 /**
- * Traffic Monitor — Jl. Asia Afrika, Bandung
- * Warm Daylight Civic Edition:
- * - Synced Live / Simulasi switch & single camera badge
- * - Clean top-down schematic traffic simulation with collision-free lane spacing
- * - Light editorial Chart.js styling
- * - Restrained 60fps transitions & count-up animations
+ * Traffic Monitor — Simpang Lima, Jl. Asia Afrika, Bandung (YOLO + XGBoost)
+ * Warm Daylight Civic Edition — includes all Graphify PR #1 fixes:
+ * - #2: try/catch/finally in loadChartHistory (skeleton always cleared)
+ * - #3: restore existing history view on toggleHistorySkeleton(false)
+ * - #4: dynamic state lookup inside trend chart tooltip title
+ * - #5: dynamic dataset sum inside composition chart tooltip label
+ * - #6: continuous collision-free movement for ALL lane vehicles (no freezing)
+ * - #7: AbortController + requestId guard against history fetch race conditions
  */
 
 (() => {
   'use strict';
 
   const CAMERA_CFG = window.__CAMERA_CONFIG__ || {
-    mode: 'hls',
+    mode: 'fallback',
     active_stream_url: '',
     has_live_source: false,
     fallback_video_url: '/static/videos/asia_afrika_sample.mp4',
     has_fallback_video: false,
-    refresh_interval_sec: 30,
-    thresholds: { lancar_max: 350, padat_max: 650 },
+    refresh_interval_sec: 8,
+    thresholds: { lancar_max: 18, padat_max: 32 },
   };
 
-  const REFRESH_INTERVAL = Number(CAMERA_CFG.refresh_interval_sec) || 30;
+  const REFRESH_INTERVAL = Number(CAMERA_CFG.refresh_interval_sec) || 8;
   const PER_PAGE = 10;
   const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-  // Warm Daylight Civic Palette (consistent across KPI, dots, charts, modal)
+  // Consistent 4-class YOLO + Warm Daylight Civic palette
   const COLORS = {
     total: '#181A18',
     prediksi: '#0F766E',
     motor: '#0F766E',
     mobil: '#334155',
-    kendaraan_besar: '#D97706',
+    bus: '#D97706',
+    truk: '#7C2D12',
     lancarDot: '#16A34A',
     padatDot: '#D97706',
     macetDot: '#DC2626',
@@ -42,8 +45,8 @@
 
   const state = {
     date: '',
-    range: '24h',
-    horizon: 1,
+    range: '1h', // 15m | 1h | 3h
+    horizon: 5, // 5 | 10 | 15 (menit)
     statusFilter: '',
     search: '',
     sort: 'timestamp_desc',
@@ -52,13 +55,14 @@
     userPickedHistoryView: false,
     compChartType: 'doughnut',
     cameraMode: initialCameraMode,
+    showOverlay: true,
     cameraInfoOpen: false,
     autoRefresh: true,
     countdown: REFRESH_INTERVAL,
     isRefreshing: false,
     currentData: null,
     chartHistory: [],
-    chartSummary: { motor: 0, mobil: 0, kendaraan_besar: 0 },
+    chartSummary: { motor: 0, mobil: 0, bus: 0, truk: 0 },
     predictions: [],
     highlightedSeries: null,
     seriesVisible: {
@@ -66,9 +70,10 @@
       prediksi: true,
       motor: true,
       mobil: true,
-      kendaraan_besar: true,
+      bus: true,
+      truk: true,
     },
-    prevKpi: { total: 0, motor: 0, mobil: 0, kendaraan_besar: 0, predTotal: 0 },
+    prevKpi: { total: 0, motor: 0, mobil: 0, bus: 0, truk: 0, predTotal: 0 },
     historyRecordsMap: new Map(),
   };
 
@@ -82,6 +87,12 @@
   let simResizeHandler = null;
   let simLanes = [];
   let simTrees = [];
+
+  // Race-condition guards (#7)
+  let historyAbortController = null;
+  let historyRequestId = 0;
+  let chartAbortController = null;
+  let chartRequestId = 0;
 
   // =========================================================================
   // DOM Utilities
@@ -113,7 +124,7 @@
     if (status === 'Lancar') return COLORS.lancarDot;
     if (status === 'Padat') return COLORS.padatDot;
     if (status === 'Macet') return COLORS.macetDot;
-    return '#8B8F87';
+    return '#6E726B';
   }
 
   function formatNowTime() {
@@ -133,7 +144,7 @@
     return `rgba(${r}, ${g}, ${b}, ${alpha})`;
   }
 
-  function animateCount(el, fromVal, toVal, duration = 480) {
+  function animateCount(el, fromVal, toVal, duration = 420) {
     if (!el) return;
     const startVal = Number(fromVal) || 0;
     const endVal = Number(toVal) || 0;
@@ -186,10 +197,9 @@
   }
 
   function showErrorBanner(msg) {
-    const banner = $('#error-banner');
     const text = $('#error-banner-text');
     if (text) text.textContent = msg;
-    if (banner) banner.classList.remove('hidden');
+    $('#error-banner')?.classList.remove('hidden');
   }
 
   function hideErrorBanner() {
@@ -197,7 +207,7 @@
   }
 
   // =========================================================================
-  // Sliding Active Pill for Segmented Controls
+  // Sliding Segmented Controls
   // =========================================================================
   function updateSegmentedThumb(groupEl, value) {
     if (!groupEl) return;
@@ -226,9 +236,9 @@
   }
 
   // =========================================================================
-  // Single Synced Camera Badge & Player Logic
+  // Camera Feed & Single Synced Status Badge
   // =========================================================================
-  function setCameraBadge(label, tone = 'neutral', sourceDesc = '', pulsing = false) {
+  function setCameraBadge(label, tone = 'sim', sourceDesc = '', pulsing = false) {
     const badge = $('#stream-mode-badge');
     const dot = $('#stream-mode-dot');
     const text = $('#stream-mode-label');
@@ -277,9 +287,7 @@
       mjpeg.classList.add('hidden');
       mjpeg.onerror = null;
     }
-    if (canvas) {
-      canvas.classList.add('hidden');
-    }
+    if (canvas) canvas.classList.add('hidden');
     stopCanvasSimulation();
   }
 
@@ -288,7 +296,6 @@
     const video = $('#cctv-video');
     const canvas = $('#cctv-sim-canvas');
 
-    // Sync segmented control to match actual running state
     state.cameraMode = 'simulation';
     updateSegmentedThumb($('[data-segmented="camera-mode"]'), 'simulation');
 
@@ -300,15 +307,22 @@
       video.onerror = () => {
         video.classList.add('hidden');
         if (canvas) canvas.classList.remove('hidden');
-        setCameraBadge('Simulasi', 'sim', 'Simulasi skematik top-down', false);
+        setCameraBadge('Simulasi', 'sim', 'Simulasi Simpang Lima', false);
         startCanvasSimulation();
       };
       return;
     }
 
     if (canvas) canvas.classList.remove('hidden');
-    setCameraBadge('Simulasi', 'sim', 'Simulasi skematik top-down', false);
+    setCameraBadge('Simulasi', 'sim', 'Simulasi Simpang Lima', false);
     startCanvasSimulation();
+  }
+
+  function refreshMjpegSource() {
+    const mjpeg = $('#cctv-mjpeg');
+    if (state.cameraMode !== 'live' || CAMERA_CFG.mode !== 'mjpeg' || !mjpeg) return;
+    const ov = state.showOverlay ? '1' : '0';
+    mjpeg.src = `${CAMERA_CFG.mjpeg_url}?overlay=${ov}&t=${Date.now()}`;
   }
 
   function activateCameraMode(mode, { userInitiated = false } = {}) {
@@ -317,12 +331,10 @@
       return;
     }
 
-    // Mode LIVE
-    const cfgMode = CAMERA_CFG.mode;
     if (!CAMERA_CFG.has_live_source) {
       startSimulationOrBackup({ preferMp4: true });
       if (userInitiated) {
-        showToast('URL stream live belum dikonfigurasi. Tetap di mode Simulasi.', 'info');
+        showToast('URL ATCS live belum dikonfigurasi. Tetap di mode Simulasi.', 'info');
       }
       return;
     }
@@ -331,6 +343,7 @@
     state.cameraMode = 'live';
     updateSegmentedThumb($('[data-segmented="camera-mode"]'), 'live');
 
+    const cfgMode = CAMERA_CFG.mode;
     const video = $('#cctv-video');
     const yt = $('#cctv-youtube');
     const mjpeg = $('#cctv-mjpeg');
@@ -376,10 +389,11 @@
 
     if (cfgMode === 'mjpeg' && CAMERA_CFG.mjpeg_url) {
       mjpeg.classList.remove('hidden');
-      mjpeg.src = `${CAMERA_CFG.mjpeg_url}?t=${Date.now()}`;
-      setCameraBadge('Live', 'live', 'Live MJPEG', true);
+      const ov = state.showOverlay ? '1' : '0';
+      mjpeg.src = `${CAMERA_CFG.mjpeg_url}?overlay=${ov}&t=${Date.now()}`;
+      setCameraBadge('Live', 'live', 'Live MJPEG + YOLO', true);
       mjpeg.onerror = () => {
-        showToast('Kamera MJPEG tidak merespons, beralih ke Simulasi.', 'warning');
+        showToast('Stream kamera gagal dibuka, beralih ke Simulasi.', 'warning');
         startSimulationOrBackup({ preferMp4: true });
       };
       return;
@@ -389,18 +403,20 @@
   }
 
   // =========================================================================
-  // Clean Top-Down Schematic Road Simulation (Jl. Asia Afrika)
-  // Asphalt #2B3036, warm sidewalk #D6D3CB, olive trees #658165,
-  // crisp cream lane dashes #E7E5DF, collision-free per-lane spacing.
+  // Clean Top-Down Schematic Road Simulation — Simpang Lima, Jl. Asia Afrika
+  // (#6 fix): ALL lane vehicles keep moving with gap checks — zero freezing!
+  // Supports optional YOLO-style thin bounding boxes when Box Deteksi is ON.
   // =========================================================================
   function createVehicle(kind, xPos, laneDir) {
-    // Normalized lengths relative to canvas width
     const spec =
-      kind === 'besar'
-        ? { len: 0.082, wid: 0.056, color: '#F59E0B', roof: '#D97706', speedMul: 0.78 }
+      kind === 'bus'
+        ? { len: 0.086, wid: 0.056, color: '#F59E0B', roof: '#D97706', box: '#D97706', speedMul: 0.78, conf: 0.86 + Math.random() * 0.1 }
+        : kind === 'truk'
+        ? { len: 0.074, wid: 0.052, color: '#9A3412', roof: '#7C2D12', box: '#B45309', speedMul: 0.72, conf: 0.81 + Math.random() * 0.12 }
         : kind === 'mobil'
-        ? { len: 0.048, wid: 0.04, color: '#F8FAFC', roof: '#E2E8F0', speedMul: 1.0 }
-        : { len: 0.022, wid: 0.019, color: '#14B8A6', roof: '#0F766E', speedMul: 1.18 };
+        ? { len: 0.048, wid: 0.04, color: '#F8FAFC', roof: '#E2E8F0', box: '#94A3B8', speedMul: 1.0, conf: 0.83 + Math.random() * 0.13 }
+        : { len: 0.022, wid: 0.019, color: '#14B8A6', roof: '#0F766E', box: '#14B8A6', speedMul: 1.16, conf: 0.75 + Math.random() * 0.17 };
+
     return {
       kind,
       x: xPos,
@@ -409,13 +425,16 @@
       wid: spec.wid,
       color: spec.color,
       roof: spec.roof,
+      boxColor: spec.box,
+      conf: Math.min(0.98, spec.conf),
       speedMul: spec.speedMul * (0.94 + Math.random() * 0.12),
       speed: 0.1,
+      visible: true,
+      alpha: 1,
     };
   }
 
   function initSimScene() {
-    // 4 lanes: 2 heading east (right, +1), 2 heading west (left, -1)
     simLanes = [
       { yPct: 0.315, dir: 1, vehicles: [] },
       { yPct: 0.435, dir: 1, vehicles: [] },
@@ -424,71 +443,83 @@
     ];
 
     const poolByLane = [
-      ['mobil', 'besar', 'mobil', 'mobil', 'motor', 'mobil'],
+      ['mobil', 'bus', 'mobil', 'truk', 'motor', 'mobil', 'mobil'],
       ['motor', 'mobil', 'motor', 'motor', 'mobil', 'motor', 'mobil'],
-      ['mobil', 'motor', 'mobil', 'besar', 'mobil', 'motor'],
+      ['mobil', 'motor', 'bus', 'mobil', 'truk', 'mobil', 'motor'],
       ['motor', 'motor', 'mobil', 'motor', 'motor', 'mobil', 'motor'],
     ];
 
-    // Evenly space vehicles initially with generous gap so zero overlap from frame 1
+    const trackLen = 1.28;
     simLanes.forEach((lane, lIdx) => {
       const pool = poolByLane[lIdx];
       const count = pool.length;
-      const step = 1.24 / count;
+      const step = trackLen / count;
       for (let i = 0; i < count; i++) {
-        const startX = -0.12 + i * step + (Math.random() - 0.5) * 0.02;
+        const startX = -0.14 + i * step;
         lane.vehicles.push(createVehicle(pool[i], startX, lane.dir));
       }
     });
 
-    // Subtle olive shade trees lining Jl. Asia Afrika sidewalks
+    // Olive canopy trees lining Jl. Asia Afrika sidewalks
     simTrees = [
-      { xPct: 0.07, yPct: 0.11, r: 0.032, tone: '#658165' },
-      { xPct: 0.21, yPct: 0.12, r: 0.028, tone: '#587258' },
-      { xPct: 0.38, yPct: 0.105, r: 0.034, tone: '#6E8A6E' },
-      { xPct: 0.56, yPct: 0.115, r: 0.03, tone: '#658165' },
-      { xPct: 0.75, yPct: 0.11, r: 0.035, tone: '#5C775C' },
-      { xPct: 0.91, yPct: 0.12, r: 0.029, tone: '#6E8A6E' },
+      { xPct: 0.08, yPct: 0.11, r: 0.032, tone: '#658165' },
+      { xPct: 0.24, yPct: 0.115, r: 0.028, tone: '#587258' },
+      { xPct: 0.42, yPct: 0.105, r: 0.034, tone: '#6E8A6E' },
+      { xPct: 0.62, yPct: 0.115, r: 0.03, tone: '#658165' },
+      { xPct: 0.8, yPct: 0.11, r: 0.033, tone: '#5C775C' },
+      { xPct: 0.93, yPct: 0.12, r: 0.027, tone: '#6E8A6E' },
 
-      { xPct: 0.12, yPct: 0.885, r: 0.033, tone: '#5C775C' },
-      { xPct: 0.31, yPct: 0.89, r: 0.028, tone: '#6E8A6E' },
-      { xPct: 0.49, yPct: 0.88, r: 0.034, tone: '#658165' },
-      { xPct: 0.67, yPct: 0.89, r: 0.03, tone: '#587258' },
-      { xPct: 0.84, yPct: 0.885, r: 0.032, tone: '#658165' },
+      { xPct: 0.11, yPct: 0.885, r: 0.032, tone: '#5C775C' },
+      { xPct: 0.29, yPct: 0.89, r: 0.028, tone: '#6E8A6E' },
+      { xPct: 0.5, yPct: 0.882, r: 0.034, tone: '#658165' },
+      { xPct: 0.71, yPct: 0.89, r: 0.03, tone: '#587258' },
+      { xPct: 0.88, yPct: 0.885, r: 0.032, tone: '#658165' },
     ];
   }
 
+  /**
+   * Per-lane physics (#6):
+   * ALL vehicles in `lane.vehicles` advance AND check gaps continuously so none
+   * ever freeze or overlap when the density cap fluctuates. Extra vehicles fade
+   * out smoothly only when outside the visible road edge or via soft opacity.
+   */
   function updateSimLanePhysics(lane, dt, baseSpeed, activeCap, minGap) {
     const vehicles = lane.vehicles;
-    const count = Math.min(vehicles.length, activeCap);
-    const active = vehicles.slice(0, count);
-    if (!active.length) return active;
+    if (!vehicles.length) return vehicles;
 
-    // Sort so index 0 is farthest ahead in direction of travel
-    const trackLen = 1.24; // from -0.12 to +1.12
-    const minX = -0.12;
+    const trackLen = 1.28; // [-0.14 .. +1.14]
+    const minX = -0.14;
 
+    // Assign visibility preference cleanly without halting hidden vehicles
+    vehicles.forEach((v, idx) => {
+      const wantVisible = idx < activeCap;
+      if (wantVisible) {
+        v.visible = true;
+      } else if (v.x < -0.08 || v.x > 1.08) {
+        v.visible = false;
+      }
+      const targetAlpha = v.visible ? 1 : 0;
+      v.alpha += (targetAlpha - v.alpha) * Math.min(1, dt * 4.5);
+    });
+
+    // Sort a shallow copy so index 0 is farthest ahead in direction of travel
+    const ordered = [...vehicles];
     if (lane.dir > 0) {
-      active.sort((a, b) => b.x - a.x);
+      ordered.sort((a, b) => b.x - a.x);
     } else {
-      active.sort((a, b) => a.x - b.x);
+      ordered.sort((a, b) => a.x - b.x);
     }
 
-    for (let i = 0; i < active.length; i++) {
-      const v = active[i];
+    for (let i = 0; i < ordered.length; i++) {
+      const v = ordered[i];
       const desiredSpeed = baseSpeed * v.speedMul;
       let allowedSpeed = desiredSpeed;
 
-      if (active.length > 1) {
-        const leader = i === 0 ? active[active.length - 1] : active[i - 1];
-        let gap;
-        if (lane.dir > 0) {
-          gap = leader.x - v.x;
-          if (gap <= 0) gap += trackLen;
-        } else {
-          gap = v.x - leader.x;
-          if (gap <= 0) gap += trackLen;
-        }
+      if (ordered.length > 1) {
+        const leader = i === 0 ? ordered[ordered.length - 1] : ordered[i - 1];
+        let gap = lane.dir > 0 ? leader.x - v.x : v.x - leader.x;
+        if (gap <= 0) gap += trackLen;
+
         const safeDist = (v.len + leader.len) * 0.5 + minGap;
         const freeDist = safeDist + 0.08;
 
@@ -500,7 +531,6 @@
         }
       }
 
-      // Smooth velocity damping
       v.speed += (allowedSpeed - v.speed) * Math.min(1, dt * 6);
       v.x += lane.dir * v.speed * dt;
 
@@ -508,7 +538,7 @@
       if (lane.dir < 0 && v.x < minX) v.x += trackLen;
     }
 
-    return active;
+    return ordered;
   }
 
   function startCanvasSimulation() {
@@ -539,19 +569,18 @@
       const h = canvas.height;
       const status = (state.currentData && state.currentData.status) || 'Padat';
 
-      // Map traffic status cleanly to density, spacing, and speed
       const densityCfg =
         status === 'Macet'
-          ? { cap: 7, speed: 0.048, gap: 0.022 }
+          ? { cap: 7, speed: 0.045, gap: 0.024 }
           : status === 'Padat'
-          ? { cap: 5, speed: 0.11, gap: 0.045 }
-          : { cap: 3, speed: 0.19, gap: 0.09 };
+          ? { cap: 5, speed: 0.11, gap: 0.042 }
+          : { cap: 3, speed: 0.19, gap: 0.068 };
 
       // 1. Warm sidewalks (#D6D3CB)
       ctx.fillStyle = '#D6D3CB';
       ctx.fillRect(0, 0, w, h);
 
-      // Subtle paving joint lines on sidewalks
+      // Subtle paving seams
       ctx.strokeStyle = 'rgba(24, 26, 24, 0.05)';
       ctx.lineWidth = Math.max(1, w * 0.0012);
       const tileW = w / 16;
@@ -564,7 +593,7 @@
         ctx.stroke();
       }
 
-      // 2. Curb edges (#C2BEB4)
+      // 2. Curb edges
       ctx.fillStyle = '#C2BEB4';
       ctx.fillRect(0, h * 0.21, w, h * 0.02);
       ctx.fillRect(0, h * 0.77, w, h * 0.02);
@@ -573,15 +602,13 @@
       ctx.fillStyle = '#2B3036';
       ctx.fillRect(0, h * 0.23, w, h * 0.54);
 
-      // Subtle center crosswalk / pedestrian zebra on left side (Jl. Asia Afrika heritage hint)
-      ctx.fillStyle = 'rgba(231, 229, 223, 0.34)';
-      const stripeW = w * 0.036;
-      const stripeH = h * 0.036;
+      // Simpang Lima subtle cross-street zebra hint on left
+      ctx.fillStyle = 'rgba(231, 229, 223, 0.32)';
       for (let y = h * 0.26; y < h * 0.74; y += h * 0.072) {
-        ctx.fillRect(w * 0.14, y, stripeW, stripeH);
+        ctx.fillRect(w * 0.14, y, w * 0.036, h * 0.036);
       }
 
-      // 4. Double median cream divider lines (#E7E5DF)
+      // 4. Double cream median
       ctx.strokeStyle = '#E7E5DF';
       ctx.lineWidth = Math.max(1.5, h * 0.0045);
       ctx.globalAlpha = 0.78;
@@ -592,8 +619,7 @@
       ctx.lineTo(w, h * 0.507);
       ctx.stroke();
 
-      // 5. Thin dashed lane dividers (#E7E5DF)
-      ctx.strokeStyle = '#E7E5DF';
+      // 5. Thin dashed lane dividers
       ctx.lineWidth = Math.max(1.2, h * 0.0032);
       ctx.globalAlpha = 0.5;
       ctx.setLineDash([w * 0.03, w * 0.032]);
@@ -606,7 +632,7 @@
       ctx.setLineDash([]);
       ctx.globalAlpha = 1;
 
-      // 6. Subtle lane direction chevrons
+      // 6. Subtle direction chevrons
       ctx.strokeStyle = 'rgba(231, 229, 223, 0.16)';
       ctx.lineWidth = Math.max(1.5, h * 0.0035);
       const drawArrow = (ax, ay, dir) => {
@@ -626,21 +652,26 @@
         drawArrow(w * 0.66, h * yp, -1);
       });
 
-      // 7. Update & draw vehicles (clean rounded top-down geometry, zero overlap)
+      // 7. Vehicles + optional clean YOLO bounding box overlay
+      const fontPx = Math.max(9, Math.round(h * 0.022));
       for (const lane of simLanes) {
-        const active = REDUCED_MOTION
-          ? lane.vehicles.slice(0, densityCfg.cap)
+        const ordered = REDUCED_MOTION
+          ? lane.vehicles
           : updateSimLanePhysics(lane, dt, densityCfg.speed, densityCfg.cap, densityCfg.gap);
 
         const vy = lane.yPct * h;
-        for (const v of active) {
+        for (const v of ordered) {
+          if (v.alpha < 0.04) continue;
           const vx = v.x * w;
           const vw = v.len * w;
           const vh = v.wid * h;
           const rad = Math.min(vw, vh) * (v.kind === 'motor' ? 0.45 : 0.24);
 
+          ctx.save();
+          ctx.globalAlpha = v.alpha;
+
           // Ground shadow
-          ctx.fillStyle = 'rgba(0, 0, 0, 0.24)';
+          ctx.fillStyle = 'rgba(0, 0, 0, 0.22)';
           ctx.beginPath();
           ctx.roundRect(vx - vw / 2 + 2, vy - vh / 2 + 2, vw, vh, rad);
           ctx.fill();
@@ -651,7 +682,6 @@
           ctx.roundRect(vx - vw / 2, vy - vh / 2, vw, vh, rad);
           ctx.fill();
 
-          // Cabin / windshield detail for sedan & bus
           if (v.kind === 'mobil') {
             ctx.fillStyle = '#334155';
             const wsX = v.dir > 0 ? vx + vw * 0.06 : vx - vw * 0.24;
@@ -663,7 +693,7 @@
             ctx.beginPath();
             ctx.roundRect(rfX, vy - vh * 0.33, vw * 0.28, vh * 0.66, 2);
             ctx.fill();
-          } else if (v.kind === 'besar') {
+          } else if (v.kind === 'bus') {
             ctx.fillStyle = '#2B3036';
             const wsX = v.dir > 0 ? vx + vw * 0.33 : vx - vw * 0.45;
             ctx.beginPath();
@@ -671,32 +701,61 @@
             ctx.fill();
             ctx.fillStyle = 'rgba(255, 255, 255, 0.28)';
             ctx.fillRect(vx - vw * 0.24, vy - vh * 0.22, vw * 0.48, vh * 0.44);
+          } else if (v.kind === 'truk') {
+            ctx.fillStyle = '#431407';
+            const cabX = v.dir > 0 ? vx + vw * 0.2 : vx - vw * 0.48;
+            ctx.beginPath();
+            ctx.roundRect(cabX, vy - vh * 0.42, vw * 0.28, vh * 0.84, 2);
+            ctx.fill();
           } else {
-            // Motor rider dot
             ctx.fillStyle = '#181A18';
             ctx.beginPath();
             ctx.arc(vx - v.dir * vw * 0.08, vy, Math.max(2, vh * 0.32), 0, Math.PI * 2);
             ctx.fill();
           }
+
+          // Optional clean YOLO bounding box + confidence tag
+          if (state.showOverlay) {
+            const pad = 3;
+            const bx = vx - vw / 2 - pad;
+            const by = vy - vh / 2 - pad;
+            const bw = vw + pad * 2;
+            const bh = vh + pad * 2;
+
+            ctx.strokeStyle = v.boxColor;
+            ctx.lineWidth = Math.max(1, w * 0.0014);
+            ctx.strokeRect(bx, by, bw, bh);
+
+            const tag = `${v.kind} ${v.conf.toFixed(2)}`;
+            ctx.font = `600 ${fontPx}px "Plus Jakarta Sans", sans-serif`;
+            const tw = ctx.measureText(tag).width + 6;
+            const th = fontPx + 4;
+            const ty = Math.max(h * 0.235, by - th - 1);
+
+            ctx.fillStyle = 'rgba(24, 26, 24, 0.82)';
+            ctx.fillRect(bx, ty, tw, th);
+            ctx.fillStyle = '#F6F5F1';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(tag, bx + 3, ty + th / 2 + 0.5);
+          }
+
+          ctx.restore();
         }
       }
 
-      // 8. Olive shade trees along sidewalk (#658165)
+      // 8. Olive canopy trees
       for (const t of simTrees) {
         const tx = t.xPct * w;
         const ty = t.yPct * h;
         const tr = t.r * w;
-        // Soft ground shadow
         ctx.fillStyle = 'rgba(24, 26, 24, 0.11)';
         ctx.beginPath();
         ctx.arc(tx + tr * 0.14, ty + tr * 0.16, tr, 0, Math.PI * 2);
         ctx.fill();
-        // Tree canopy
         ctx.fillStyle = t.tone;
         ctx.beginPath();
         ctx.arc(tx, ty, tr, 0, Math.PI * 2);
         ctx.fill();
-        // Subtle inner highlight
         ctx.fillStyle = 'rgba(255, 255, 255, 0.1)';
         ctx.beginPath();
         ctx.arc(tx - tr * 0.22, ty - tr * 0.22, tr * 0.55, 0, Math.PI * 2);
@@ -723,10 +782,10 @@
   }
 
   // =========================================================================
-  // REST API Fetching
+  // REST API Fetching (with AbortController & finally cleanup)
   // =========================================================================
-  async function fetchJson(url) {
-    const res = await fetch(url, { headers: { Accept: 'application/json' } });
+  async function fetchJson(url, { signal } = {}) {
+    const res = await fetch(url, { headers: { Accept: 'application/json' }, signal });
     if (!res.ok) {
       const body = await res.json().catch(() => ({}));
       throw new Error(body.error || `HTTP ${res.status}`);
@@ -742,39 +801,61 @@
   }
 
   async function loadPrediction() {
-    const data = await fetchJson(`/api/traffic/predict?hours=${state.horizon}`);
+    const data = await fetchJson(`/api/traffic/predict?horizon=${state.horizon}`);
     state.predictions = data.predictions || [];
     renderPredictionCard(data);
     return data;
   }
 
+  // (#2 fix): always hide chart skeletons inside finally
   async function loadChartHistory() {
+    if (chartAbortController) chartAbortController.abort();
+    chartAbortController = new AbortController();
+    const reqId = ++chartRequestId;
+
     const params = new URLSearchParams({ range: state.range, sort: 'timestamp_asc' });
     if (state.date) params.set('date', state.date);
 
     $('#line-chart-skeleton')?.classList.remove('hidden');
     $('#comp-chart-skeleton')?.classList.remove('hidden');
 
-    const data = await fetchJson(`/api/traffic/history?${params.toString()}`);
-    state.chartHistory = data.data || [];
-    state.chartSummary = data.summary || { motor: 0, mobil: 0, kendaraan_besar: 0 };
+    try {
+      const data = await fetchJson(`/api/traffic/history?${params.toString()}`, {
+        signal: chartAbortController.signal,
+      });
+      if (reqId !== chartRequestId) return null;
 
-    const dp = $('#date-picker');
-    if (dp && data.date_bounds) {
-      if (data.date_bounds.min) dp.min = data.date_bounds.min;
-      if (data.date_bounds.max) dp.max = data.date_bounds.max;
+      state.chartHistory = data.data || [];
+      state.chartSummary = data.summary || { motor: 0, mobil: 0, bus: 0, truk: 0 };
+
+      const dp = $('#date-picker');
+      if (dp && data.date_bounds) {
+        if (data.date_bounds.min) dp.min = data.date_bounds.min;
+        if (data.date_bounds.max) dp.max = data.date_bounds.max;
+      }
+
+      renderTrendChart();
+      renderCompositionChart();
+      return data;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return null;
+      throw err;
+    } finally {
+      if (reqId === chartRequestId) {
+        $('#line-chart-skeleton')?.classList.add('hidden');
+        $('#comp-chart-skeleton')?.classList.add('hidden');
+      }
     }
-
-    renderTrendChart();
-    renderCompositionChart();
-    $('#line-chart-skeleton')?.classList.add('hidden');
-    $('#comp-chart-skeleton')?.classList.add('hidden');
-    return data;
   }
 
+  // (#3 & #7 fix): AbortController + requestId guard + restore view on error
   async function loadHistoryTable() {
+    if (historyAbortController) historyAbortController.abort();
+    historyAbortController = new AbortController();
+    const reqId = ++historyRequestId;
+
     const params = new URLSearchParams({
-      range: state.date ? '24h' : state.range,
+      range: state.date ? '3h' : state.range,
       sort: state.sort,
       page: String(state.page),
       per_page: String(PER_PAGE),
@@ -785,10 +866,19 @@
 
     toggleHistorySkeleton(true);
     try {
-      const data = await fetchJson(`/api/traffic/history?${params.toString()}`);
+      const data = await fetchJson(`/api/traffic/history?${params.toString()}`, {
+        signal: historyAbortController.signal,
+      });
+      if (reqId !== historyRequestId) return null;
       renderHistoryList(data);
+      return data;
+    } catch (err) {
+      if (err && err.name === 'AbortError') return null;
+      throw err;
     } finally {
-      toggleHistorySkeleton(false);
+      if (reqId === historyRequestId) {
+        toggleHistorySkeleton(false);
+      }
     }
   }
 
@@ -805,8 +895,9 @@
       state.countdown = REFRESH_INTERVAL;
       if (manual) showToast('Data berhasil diperbarui.', 'success');
     } catch (err) {
+      if (err && err.name === 'AbortError') return;
       console.error(err);
-      showErrorBanner(`Gagal memuat data (${err.message}). Menampilkan data terakhir.`);
+      showErrorBanner('Gagal memuat data terbaru. Menampilkan data terakhir yang tersimpan.');
       if (manual) showToast('Gagal memuat ulang data.', 'error');
     } finally {
       state.isRefreshing = false;
@@ -822,17 +913,20 @@
     animateCount($('#kpi-total'), state.prevKpi.total, data.total);
     animateCount($('#kpi-motor'), state.prevKpi.motor, data.motor);
     animateCount($('#kpi-mobil'), state.prevKpi.mobil, data.mobil);
-    animateCount($('#kpi-besar'), state.prevKpi.kendaraan_besar, data.kendaraan_besar);
+    animateCount($('#kpi-bus'), state.prevKpi.bus, data.bus);
+    animateCount($('#kpi-truk'), state.prevKpi.truk, data.truk);
 
     state.prevKpi.total = data.total;
     state.prevKpi.motor = data.motor;
     state.prevKpi.mobil = data.mobil;
-    state.prevKpi.kendaraan_besar = data.kendaraan_besar;
+    state.prevKpi.bus = data.bus;
+    state.prevKpi.truk = data.truk;
 
     const totalSafe = Math.max(1, data.total);
-    $('#kpi-motor-share').textContent = `${((data.motor / totalSafe) * 100).toFixed(1)}%`;
-    $('#kpi-mobil-share').textContent = `${((data.mobil / totalSafe) * 100).toFixed(1)}%`;
-    $('#kpi-besar-share').textContent = `${((data.kendaraan_besar / totalSafe) * 100).toFixed(1)}%`;
+    $('#kpi-motor-share').textContent = `${((data.motor / totalSafe) * 100).toFixed(0)}%`;
+    $('#kpi-mobil-share').textContent = `${((data.mobil / totalSafe) * 100).toFixed(0)}%`;
+    $('#kpi-bus-share').textContent = `${((data.bus / totalSafe) * 100).toFixed(0)}%`;
+    $('#kpi-truk-share').textContent = `${((data.truk / totalSafe) * 100).toFixed(0)}%`;
 
     const delta = Number(data.delta_persen) || 0;
     const sign = delta > 0 ? '+' : '';
@@ -844,31 +938,40 @@
     }`;
 
     const badge = $('#kpi-status-badge');
-    badge.className = `status-badge ${statusClass(data.status)} shrink-0 mt-0.5`;
-    badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(data.status)}"></span>${escapeHtml(data.status)}`;
+    const st = data.kepadatan || data.status || 'Lancar';
+    badge.className = `status-badge ${statusClass(st)} shrink-0 mt-0.5`;
+    badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>${escapeHtml(st)}`;
 
-    $('#kpi-subtitle').textContent = `Rata-rata hari ini: ${formatNumber(data.daily_avg || data.total)}`;
+    $('#kpi-subtitle').textContent = `Rata-rata: ${formatNumber(data.daily_avg || data.total)} · Maks: ${formatNumber(data.daily_max || data.total)}`;
 
-    // Compact responsive HUD overlay pill over camera
+    // Info Kamera FPS & Confidence
+    const fpsEl = $('#info-fps');
+    const confEl = $('#info-conf');
+    if (fpsEl) fpsEl.textContent = (Number(data.fps) || 0).toFixed(1);
+    if (confEl) confEl.textContent = `${Math.round((Number(data.avg_confidence) || 0) * 100)}%`;
+
+    // Compact responsive HUD pill
     const hudText = $('#hud-status-text');
     const hudDot = $('#hud-status-dot');
-    if (hudText) hudText.textContent = `${formatNumber(data.total)} kend/jam · ${data.status}`;
-    if (hudDot) hudDot.style.backgroundColor = statusDotColor(data.status);
+    if (hudText) hudText.textContent = `${formatNumber(data.total)} kend/mnt · ${st}`;
+    if (hudDot) hudDot.style.backgroundColor = statusDotColor(st);
   }
 
   function renderPredictionCard(res) {
     const target = res.target;
     if (!target) return;
 
-    const modelName = res.model_info?.mode === 'ml' ? 'Model ML' : 'Baseline tren';
-    $('#predict-model-label').textContent = modelName;
+    // Accurate model label matching #12 rule
+    const isXgb = res.model_status === 'xgboost';
+    $('#predict-model-label').textContent = isXgb ? 'XGBoost' : 'Baseline';
     $('#pred-target-time').textContent = `${target.time} (${target.day_name})`;
-    animateCount($('#pred-total'), state.prevKpi.predTotal, target.total, 440);
+    animateCount($('#pred-total'), state.prevKpi.predTotal, target.total, 400);
     state.prevKpi.predTotal = target.total;
 
+    const st = target.kepadatan || target.status || 'Lancar';
     const badge = $('#pred-status-badge');
-    badge.className = `status-badge ${statusClass(target.status)} shrink-0 mt-1`;
-    badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(target.status)}"></span>${escapeHtml(target.status)}`;
+    badge.className = `status-badge ${statusClass(st)} shrink-0 mt-1`;
+    badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>${escapeHtml(st)}`;
 
     const delta = Number(target.delta_persen) || 0;
     const sign = delta > 0 ? '+' : '';
@@ -881,12 +984,13 @@
     $('#pred-confidence').textContent = `${target.confidence}%`;
     $('#pred-motor').textContent = formatNumber(target.motor);
     $('#pred-mobil').textContent = formatNumber(target.mobil);
-    $('#pred-besar').textContent = formatNumber(target.kendaraan_besar);
-    $('#chart-horizon-text').textContent = `+${state.horizon} Jam`;
+    $('#pred-bus').textContent = formatNumber(target.bus);
+    $('#pred-truk').textContent = formatNumber(target.truk);
+    $('#chart-horizon-text').textContent = `+${state.horizon} Menit`;
   }
 
   // =========================================================================
-  // Chart.js — Light Editorial Mode
+  // Chart.js — Light Editorial Mode (#4 & #5 dynamic tooltip closures)
   // =========================================================================
   function getLineAlpha(key) {
     if (!state.highlightedSeries) return 1;
@@ -900,8 +1004,8 @@
     const hist = state.chartHistory || [];
     const preds = state.predictions || [];
 
-    const histLabels = hist.map((r) => (state.range === '7d' ? r.label_full : r.label_short));
-    const predLabels = preds.map((p) => (state.range === '7d' ? p.label_full : p.label_short));
+    const histLabels = hist.map((r) => (state.range === '3h' ? r.label_short : r.label_short));
+    const predLabels = preds.map((p) => p.label_short);
     const labels = [...histLabels, ...predLabels];
     const padNulls = new Array(preds.length).fill(null);
 
@@ -911,9 +1015,6 @@
 
     const totalAlpha = getLineAlpha('total');
     const predAlpha = state.highlightedSeries ? 0.22 : 1;
-    const motorAlpha = getLineAlpha('motor');
-    const mobilAlpha = getLineAlpha('mobil');
-    const besarAlpha = getLineAlpha('kendaraan_besar');
 
     const datasets = [
       {
@@ -923,14 +1024,14 @@
         backgroundColor: hexToRgba('#0F766E', totalAlpha * 0.055),
         borderWidth: 2.2,
         tension: 0.34,
-        pointRadius: state.range === '7d' ? 0 : 2.5,
+        pointRadius: state.range === '3h' ? 0 : 2.2,
         pointHoverRadius: 5,
         pointBackgroundColor: COLORS.total,
         fill: true,
         hidden: !state.seriesVisible.total,
       },
       {
-        label: `Prediksi (+${state.horizon} Jam)`,
+        label: `Prediksi (+${state.horizon} Mnt)`,
         data: predData,
         borderColor: hexToRgba(COLORS.prediksi, predAlpha),
         backgroundColor: 'transparent',
@@ -948,7 +1049,7 @@
       {
         label: 'Motor',
         data: [...hist.map((r) => r.motor), ...padNulls],
-        borderColor: hexToRgba(COLORS.motor, motorAlpha),
+        borderColor: hexToRgba(COLORS.motor, getLineAlpha('motor')),
         backgroundColor: 'transparent',
         borderWidth: state.highlightedSeries === 'motor' ? 2.6 : 1.7,
         tension: 0.34,
@@ -960,7 +1061,7 @@
       {
         label: 'Mobil',
         data: [...hist.map((r) => r.mobil), ...padNulls],
-        borderColor: hexToRgba(COLORS.mobil, mobilAlpha),
+        borderColor: hexToRgba(COLORS.mobil, getLineAlpha('mobil')),
         backgroundColor: 'transparent',
         borderWidth: state.highlightedSeries === 'mobil' ? 2.6 : 1.7,
         tension: 0.34,
@@ -970,89 +1071,109 @@
         hidden: !state.seriesVisible.mobil,
       },
       {
-        label: 'Kendaraan Besar',
-        data: [...hist.map((r) => r.kendaraan_besar), ...padNulls],
-        borderColor: hexToRgba(COLORS.kendaraan_besar, besarAlpha),
+        label: 'Bus',
+        data: [...hist.map((r) => r.bus), ...padNulls],
+        borderColor: hexToRgba(COLORS.bus, getLineAlpha('bus')),
         backgroundColor: 'transparent',
-        borderWidth: state.highlightedSeries === 'kendaraan_besar' ? 2.6 : 1.7,
+        borderWidth: state.highlightedSeries === 'bus' ? 2.6 : 1.7,
         tension: 0.34,
         pointRadius: 0,
         pointHoverRadius: 4,
         fill: false,
-        hidden: !state.seriesVisible.kendaraan_besar,
+        hidden: !state.seriesVisible.bus,
+      },
+      {
+        label: 'Truk',
+        data: [...hist.map((r) => r.truk), ...padNulls],
+        borderColor: hexToRgba(COLORS.truk, getLineAlpha('truk')),
+        backgroundColor: 'transparent',
+        borderWidth: state.highlightedSeries === 'truk' ? 2.6 : 1.7,
+        tension: 0.34,
+        pointRadius: 0,
+        pointHoverRadius: 4,
+        fill: false,
+        hidden: !state.seriesVisible.truk,
       },
     ];
 
-    const config = {
-      type: 'line',
-      data: { labels, datasets },
-      options: {
-        responsive: true,
-        maintainAspectRatio: false,
-        animation: REDUCED_MOTION ? false : { duration: 380, easing: 'easeOutQuart' },
-        interaction: { mode: 'index', intersect: false },
-        plugins: {
-          legend: { display: false },
-          tooltip: {
-            enabled: true,
-            backgroundColor: '#FFFFFF',
-            borderColor: '#E4E2DA',
-            borderWidth: 1,
-            titleColor: '#181A18',
-            bodyColor: '#636761',
-            padding: 12,
-            cornerRadius: 8,
-            boxPadding: 5,
-            displayColors: true,
-            titleFont: { family: '"Plus Jakarta Sans", sans-serif', weight: '700', size: 12 },
-            bodyFont: { family: '"Plus Jakarta Sans", sans-serif', size: 12 },
-            callbacks: {
-              title: (items) => {
-                if (!items.length) return '';
-                const idx = items[0].dataIndex;
-                return idx >= hist.length
-                  ? `Proyeksi · ${items[0].label}`
-                  : `Aktual · ${items[0].label}`;
-              },
-              label: (ctx) => {
-                if (ctx.parsed.y === null || ctx.parsed.y === undefined) return null;
-                return ` ${ctx.dataset.label}: ${formatNumber(ctx.parsed.y)} kend`;
-              },
-            },
-          },
-        },
-        scales: {
-          x: {
-            grid: { display: false },
-            border: { color: '#E4E2DA' },
-            ticks: {
-              color: COLORS.tick,
-              maxTicksLimit: state.range === '7d' ? 10 : state.range === '24h' ? 12 : 8,
-              font: { family: '"Plus Jakarta Sans", sans-serif', size: 11 },
-            },
-          },
-          y: {
-            beginAtZero: true,
-            grid: { color: COLORS.grid, drawTicks: false },
-            border: { display: false },
-            ticks: {
-              color: COLORS.tick,
-              padding: 8,
-              font: { family: '"Plus Jakarta Sans", sans-serif', size: 11 },
-            },
-          },
-        },
-      },
-    };
+    const maxTicks = state.range === '15m' ? 8 : state.range === '3h' ? 12 : 10;
 
     if (trendChart) {
       trendChart.data.labels = labels;
       trendChart.data.datasets = datasets;
-      trendChart.options.scales.x.ticks.maxTicksLimit =
-        state.range === '7d' ? 10 : state.range === '24h' ? 12 : 8;
+      trendChart.options.scales.x.ticks.maxTicksLimit = maxTicks;
+      // (#4 fix): ensure callback always reads live state.chartHistory.length
+      trendChart.options.plugins.tooltip.callbacks.title = (items) => {
+        if (!items.length) return '';
+        const idx = items[0].dataIndex;
+        return idx >= state.chartHistory.length
+          ? `Proyeksi · ${items[0].label}`
+          : `Aktual · ${items[0].label}`;
+      };
       trendChart.update();
     } else {
-      trendChart = new window.Chart(canvas.getContext('2d'), config);
+      trendChart = new window.Chart(canvas.getContext('2d'), {
+        type: 'line',
+        data: { labels, datasets },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          animation: REDUCED_MOTION ? false : { duration: 360, easing: 'easeOutQuart' },
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              enabled: true,
+              backgroundColor: '#FFFFFF',
+              borderColor: '#E4E2DA',
+              borderWidth: 1,
+              titleColor: '#181A18',
+              bodyColor: '#636761',
+              padding: 12,
+              cornerRadius: 8,
+              boxPadding: 5,
+              displayColors: true,
+              titleFont: { family: '"Plus Jakarta Sans", sans-serif', weight: '700', size: 12 },
+              bodyFont: { family: '"Plus Jakarta Sans", sans-serif', size: 12 },
+              callbacks: {
+                // (#4 fix): always read fresh state.chartHistory.length, never closed-over hist
+                title: (items) => {
+                  if (!items.length) return '';
+                  const idx = items[0].dataIndex;
+                  return idx >= state.chartHistory.length
+                    ? `Proyeksi · ${items[0].label}`
+                    : `Aktual · ${items[0].label}`;
+                },
+                label: (ctx) => {
+                  if (ctx.parsed.y === null || ctx.parsed.y === undefined) return null;
+                  return ` ${ctx.dataset.label}: ${formatNumber(ctx.parsed.y)} kend/mnt`;
+                },
+              },
+            },
+          },
+          scales: {
+            x: {
+              grid: { display: false },
+              border: { color: '#E4E2DA' },
+              ticks: {
+                color: COLORS.tick,
+                maxTicksLimit: maxTicks,
+                font: { family: '"Plus Jakarta Sans", sans-serif', size: 11 },
+              },
+            },
+            y: {
+              beginAtZero: true,
+              grid: { color: COLORS.grid, drawTicks: false },
+              border: { display: false },
+              ticks: {
+                color: COLORS.tick,
+                padding: 8,
+                font: { family: '"Plus Jakarta Sans", sans-serif', size: 11 },
+              },
+            },
+          },
+        },
+      });
     }
   }
 
@@ -1062,17 +1183,20 @@
 
     const motor = Number(state.chartSummary.motor) || 0;
     const mobil = Number(state.chartSummary.mobil) || 0;
-    const besar = Number(state.chartSummary.kendaraan_besar) || 0;
-    const sum = Math.max(1, motor + mobil + besar);
+    const bus = Number(state.chartSummary.bus) || 0;
+    const truk = Number(state.chartSummary.truk) || 0;
+    const displaySum = Math.max(1, motor + mobil + bus + truk);
 
     $('#comp-motor-val').textContent = formatNumber(motor);
     $('#comp-mobil-val').textContent = formatNumber(mobil);
-    $('#comp-besar-val').textContent = formatNumber(besar);
-    $('#comp-motor-pct').textContent = `${((motor / sum) * 100).toFixed(1)}%`;
-    $('#comp-mobil-pct').textContent = `${((mobil / sum) * 100).toFixed(1)}%`;
-    $('#comp-besar-pct').textContent = `${((besar / sum) * 100).toFixed(1)}%`;
+    $('#comp-bus-val').textContent = formatNumber(bus);
+    $('#comp-truk-val').textContent = formatNumber(truk);
+    $('#comp-motor-pct').textContent = `${((motor / displaySum) * 100).toFixed(1)}%`;
+    $('#comp-mobil-pct').textContent = `${((mobil / displaySum) * 100).toFixed(1)}%`;
+    $('#comp-bus-pct').textContent = `${((bus / displaySum) * 100).toFixed(1)}%`;
+    $('#comp-truk-pct').textContent = `${((truk / displaySum) * 100).toFixed(1)}%`;
 
-    const rangeLabel = state.range === '6h' ? '6 Jam' : state.range === '7d' ? '7 Hari' : '24 Jam';
+    const rangeLabel = state.range === '15m' ? '15 Menit' : state.range === '3h' ? '3 Jam' : '1 Jam';
     $('#comp-range-subtitle').textContent = state.date
       ? `${state.date} (${rangeLabel})`
       : `Rentang aktif: ${rangeLabel}`;
@@ -1083,14 +1207,21 @@
       compChart = null;
     }
 
-    const config = {
+    const nextValues = [motor, mobil, bus, truk];
+    if (compChart) {
+      compChart.data.datasets[0].data = nextValues;
+      compChart.update();
+      return;
+    }
+
+    compChart = new window.Chart(canvas.getContext('2d'), {
       type: state.compChartType,
       data: {
-        labels: ['Motor', 'Mobil', 'Kendaraan Besar'],
+        labels: ['Motor', 'Mobil', 'Bus', 'Truk'],
         datasets: [
           {
-            data: [motor, mobil, besar],
-            backgroundColor: [COLORS.motor, COLORS.mobil, COLORS.kendaraan_besar],
+            data: nextValues,
+            backgroundColor: [COLORS.motor, COLORS.mobil, COLORS.bus, COLORS.truk],
             borderColor: isBar ? 'transparent' : '#FFFFFF',
             borderWidth: isBar ? 0 : 3,
             borderRadius: isBar ? 6 : 0,
@@ -1114,9 +1245,15 @@
             padding: 10,
             cornerRadius: 8,
             callbacks: {
+              // (#5 fix): compute sum dynamically from ctx.dataset.data, never closed-over sum
               label: (ctx) => {
+                const values = Array.isArray(ctx.dataset?.data) ? ctx.dataset.data : [];
+                const total = Math.max(
+                  1,
+                  values.reduce((acc, v) => acc + (Number(v) || 0), 0)
+                );
                 const val = Number(ctx.raw) || 0;
-                return ` ${formatNumber(val)} kend (${((val / sum) * 100).toFixed(1)}%)`;
+                return ` ${formatNumber(val)} kend (${((val / total) * 100).toFixed(1)}%)`;
               },
             },
           },
@@ -1137,25 +1274,34 @@
             }
           : {},
       },
-    };
-
-    if (compChart) {
-      compChart.data.datasets[0].data = [motor, mobil, besar];
-      compChart.update();
-    } else {
-      compChart = new window.Chart(canvas.getContext('2d'), config);
-    }
+    });
   }
 
   // =========================================================================
-  // History Table / Mobile Cards
+  // History Table / Mobile Cards (#3 fix: restore view when show === false)
   // =========================================================================
   function toggleHistorySkeleton(show) {
     $('#history-skeleton')?.classList.toggle('hidden', !show);
+    const tableWrap = $('#history-table-wrap');
+    const cardsWrap = $('#history-cards-wrap');
+    const emptyEl = $('#history-empty');
+
     if (show) {
-      $('#history-table-wrap')?.classList.add('hidden');
-      $('#history-cards-wrap')?.classList.add('hidden');
-      $('#history-empty')?.classList.add('hidden');
+      tableWrap?.classList.add('hidden');
+      cardsWrap?.classList.add('hidden');
+      emptyEl?.classList.add('hidden');
+      return;
+    }
+
+    // Restore previously rendered view when hiding skeleton (including on failed refresh)
+    if (state.historyRecordsMap.size > 0) {
+      emptyEl?.classList.add('hidden');
+      tableWrap?.classList.toggle('hidden', state.historyView === 'cards');
+      cardsWrap?.classList.toggle('hidden', state.historyView !== 'cards');
+    } else {
+      tableWrap?.classList.add('hidden');
+      cardsWrap?.classList.add('hidden');
+      emptyEl?.classList.remove('hidden');
     }
   }
 
@@ -1165,24 +1311,10 @@
     state.historyRecordsMap.clear();
     rows.forEach((r) => state.historyRecordsMap.set(String(r.id), r));
 
-    const tableWrap = $('#history-table-wrap');
-    const cardsWrap = $('#history-cards-wrap');
-    const emptyEl = $('#history-empty');
-
-    if (rows.length === 0) {
-      tableWrap.classList.add('hidden');
-      cardsWrap.classList.add('hidden');
-      emptyEl.classList.remove('hidden');
-    } else {
-      emptyEl.classList.add('hidden');
-      tableWrap.classList.toggle('hidden', state.historyView === 'cards');
-      cardsWrap.classList.toggle('hidden', state.historyView !== 'cards');
-    }
-
-    // Editorial table rows
     $('#history-table-body').innerHTML = rows
-      .map(
-        (r) => `
+      .map((r) => {
+        const st = r.kepadatan || r.status;
+        return `
         <tr
           data-record-id="${escapeHtml(r.id)}"
           tabindex="0"
@@ -1192,27 +1324,29 @@
         >
           <td class="px-5 py-3.5 whitespace-nowrap">
             <div class="font-semibold text-[#181A18] tabular-nums">${escapeHtml(r.date)} <span class="text-[#0F766E]">${escapeHtml(r.time)}</span></div>
-            <div class="text-[11px] text-[#8B8F87]">${escapeHtml(r.day_name)}</div>
+            <div class="text-[11px] text-[#6E726B]">${escapeHtml(r.day_name)}</div>
           </td>
           <td class="px-3 py-3.5 text-right tabular-nums text-[#636761]">${formatNumber(r.motor)}</td>
           <td class="px-3 py-3.5 text-right tabular-nums text-[#636761]">${formatNumber(r.mobil)}</td>
-          <td class="px-3 py-3.5 text-right tabular-nums text-[#636761]">${formatNumber(r.kendaraan_besar)}</td>
+          <td class="px-3 py-3.5 text-right tabular-nums text-[#636761]">${formatNumber(r.bus)}</td>
+          <td class="px-3 py-3.5 text-right tabular-nums text-[#636761]">${formatNumber(r.truk)}</td>
           <td class="px-4 py-3.5 text-right tabular-nums font-bold text-[#181A18]">${formatNumber(r.total)}</td>
           <td class="px-4 py-3.5 whitespace-nowrap">
-            <span class="status-badge ${statusClass(r.status)}">
-              <span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(r.status)}"></span>
-              ${escapeHtml(r.status)}
+            <span class="status-badge ${statusClass(st)}">
+              <span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>
+              ${escapeHtml(st)}
             </span>
           </td>
-          <td class="px-5 py-3.5 text-xs text-[#636761] hidden lg:table-cell max-w-[240px] truncate">${escapeHtml(r.note || '—')}</td>
-        </tr>`
-      )
+          <td class="px-4 py-3.5 text-right tabular-nums text-xs text-[#636761] hidden xl:table-cell">${Number(r.fps || 0).toFixed(1)}</td>
+          <td class="px-5 py-3.5 text-xs text-[#636761] hidden lg:table-cell max-w-[220px] truncate">${escapeHtml(r.note || '—')}</td>
+        </tr>`;
+      })
       .join('');
 
-    // Clean light mobile cards
-    cardsWrap.innerHTML = rows
-      .map(
-        (r) => `
+    $('#history-cards-wrap').innerHTML = rows
+      .map((r) => {
+        const st = r.kepadatan || r.status;
+        return `
         <button
           type="button"
           data-record-id="${escapeHtml(r.id)}"
@@ -1220,25 +1354,26 @@
         >
           <div class="flex items-start justify-between gap-2 w-full">
             <div>
-              <p class="text-sm font-bold text-[#181A18] tabular-nums">${escapeHtml(r.time)} <span class="text-xs font-normal text-[#8B8F87]">· ${escapeHtml(r.date)}</span></p>
-              <p class="text-[11px] text-[#8B8F87]">${escapeHtml(r.day_name)}</p>
+              <p class="text-sm font-bold text-[#181A18] tabular-nums">${escapeHtml(r.time)} <span class="text-xs font-normal text-[#6E726B]">· ${escapeHtml(r.date)}</span></p>
+              <p class="text-[11px] text-[#6E726B]">${escapeHtml(r.day_name)}</p>
             </div>
-            <span class="status-badge ${statusClass(r.status)}">
-              <span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(r.status)}"></span>
-              ${escapeHtml(r.status)}
+            <span class="status-badge ${statusClass(st)}">
+              <span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>
+              ${escapeHtml(st)}
             </span>
           </div>
           <div class="flex items-baseline justify-between gap-2">
-            <span class="text-xs text-[#636761]">Total Kendaraan</span>
+            <span class="text-xs text-[#636761]">Kendaraan / menit</span>
             <span class="text-xl font-bold text-[#181A18] tabular-nums">${formatNumber(r.total)}</span>
           </div>
-          <div class="grid grid-cols-3 divide-x divide-[#ECEAE3] text-[11px] tabular-nums pt-2.5 border-t border-[#ECEAE3]">
-            <div class="pr-2"><span class="text-[#8B8F87] block">Motor</span><strong class="text-[#0F766E] font-semibold">${formatNumber(r.motor)}</strong></div>
-            <div class="px-2"><span class="text-[#8B8F87] block">Mobil</span><strong class="text-[#334155] font-semibold">${formatNumber(r.mobil)}</strong></div>
-            <div class="pl-2"><span class="text-[#8B8F87] block">Besar</span><strong class="text-[#D97706] font-semibold">${formatNumber(r.kendaraan_besar)}</strong></div>
+          <div class="grid grid-cols-4 divide-x divide-[#ECEAE3] text-[11px] tabular-nums pt-2.5 border-t border-[#ECEAE3]">
+            <div class="pr-1.5"><span class="text-[#6E726B] block">Motor</span><strong class="text-[#0F766E] font-semibold">${formatNumber(r.motor)}</strong></div>
+            <div class="px-1.5"><span class="text-[#6E726B] block">Mobil</span><strong class="text-[#334155] font-semibold">${formatNumber(r.mobil)}</strong></div>
+            <div class="px-1.5"><span class="text-[#6E726B] block">Bus</span><strong class="text-[#D97706] font-semibold">${formatNumber(r.bus)}</strong></div>
+            <div class="pl-1.5"><span class="text-[#6E726B] block">Truk</span><strong class="text-[#7C2D12] font-semibold">${formatNumber(r.truk)}</strong></div>
           </div>
-        </button>`
-      )
+        </button>`;
+      })
       .join('');
 
     const startItem = pg.total_items === 0 ? 0 : (pg.page - 1) * pg.per_page + 1;
@@ -1249,6 +1384,7 @@
     $('#btn-page-next').disabled = pg.page >= pg.total_pages;
 
     updateSortIcons();
+    toggleHistorySkeleton(false);
   }
 
   function updateSortIcons() {
@@ -1258,20 +1394,20 @@
       tIcon.textContent = '↑';
       tIcon.className = 'text-[#0F766E]';
       totIcon.textContent = '↕';
-      totIcon.className = 'text-[#B8B5AC]';
+      totIcon.className = 'text-[#6E726B]';
     } else if (state.sort === 'timestamp_desc') {
       tIcon.textContent = '↓';
       tIcon.className = 'text-[#0F766E]';
       totIcon.textContent = '↕';
-      totIcon.className = 'text-[#B8B5AC]';
+      totIcon.className = 'text-[#6E726B]';
     } else if (state.sort === 'total_asc') {
       tIcon.textContent = '↕';
-      tIcon.className = 'text-[#B8B5AC]';
+      tIcon.className = 'text-[#6E726B]';
       totIcon.textContent = '↑';
       totIcon.className = 'text-[#0F766E]';
     } else {
       tIcon.textContent = '↕';
-      tIcon.className = 'text-[#B8B5AC]';
+      tIcon.className = 'text-[#6E726B]';
       totIcon.textContent = '↓';
       totIcon.className = 'text-[#0F766E]';
     }
@@ -1285,27 +1421,33 @@
     const totalSafe = Math.max(1, record.total);
     const mPct = ((record.motor / totalSafe) * 100).toFixed(1);
     const cPct = ((record.mobil / totalSafe) * 100).toFixed(1);
-    const bPct = ((record.kendaraan_besar / totalSafe) * 100).toFixed(1);
+    const bPct = ((record.bus / totalSafe) * 100).toFixed(1);
+    const tPct = ((record.truk / totalSafe) * 100).toFixed(1);
+    const st = record.kepadatan || record.status;
 
     $('#modal-subtitle').textContent = `${record.day_name}, ${record.date} · ${record.time} WIB`;
     $('#modal-total').textContent = formatNumber(record.total);
 
     const badge = $('#modal-status-badge');
-    badge.className = `status-badge ${statusClass(record.status)}`;
-    badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(record.status)}"></span>${escapeHtml(record.status)}`;
+    badge.className = `status-badge ${statusClass(st)}`;
+    badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>${escapeHtml(st)}`;
 
     $('#modal-motor').textContent = formatNumber(record.motor);
     $('#modal-mobil').textContent = formatNumber(record.mobil);
-    $('#modal-besar').textContent = formatNumber(record.kendaraan_besar);
+    $('#modal-bus').textContent = formatNumber(record.bus);
+    $('#modal-truk').textContent = formatNumber(record.truk);
     $('#modal-motor-pct').textContent = `${mPct}%`;
     $('#modal-mobil-pct').textContent = `${cPct}%`;
-    $('#modal-besar-pct').textContent = `${bPct}%`;
+    $('#modal-bus-pct').textContent = `${bPct}%`;
+    $('#modal-truk-pct').textContent = `${tPct}%`;
 
     $('#modal-bar-motor').style.width = `${mPct}%`;
     $('#modal-bar-mobil').style.width = `${cPct}%`;
-    $('#modal-bar-besar').style.width = `${bPct}%`;
+    $('#modal-bar-bus').style.width = `${bPct}%`;
+    $('#modal-bar-truk').style.width = `${tPct}%`;
 
-    $('#modal-source').textContent = record.source === 'seed_dummy' ? 'Data Seeder SQLite' : record.source;
+    $('#modal-perf').textContent = `${Number(record.fps || 0).toFixed(1)} FPS · Conf ${Math.round((Number(record.avg_confidence) || 0) * 100)}%`;
+    $('#modal-source').textContent = record.source === 'yolo' ? 'Deteksi YOLO' : 'Simulasi Agregasi Menit';
     $('#modal-note').textContent = record.note || '—';
 
     $('#detail-modal').classList.add('is-open');
@@ -1325,7 +1467,7 @@
     if (label) {
       label.textContent = state.autoRefresh ? `${state.countdown}s` : 'Jeda';
       label.classList.toggle('text-[#0F766E]', state.autoRefresh);
-      label.classList.toggle('text-[#8B8F87]', !state.autoRefresh);
+      label.classList.toggle('text-[#636761]', !state.autoRefresh);
     }
     $('#icon-auto-pause')?.classList.toggle('hidden', !state.autoRefresh);
     $('#icon-auto-play')?.classList.toggle('hidden', state.autoRefresh);
@@ -1381,6 +1523,14 @@
     sections.forEach((s) => obs.observe(s));
   }
 
+  // Safe wrapper for async UI actions
+  function handleAsyncFilter(fn) {
+    Promise.resolve(fn()).catch((err) => {
+      if (err && err.name === 'AbortError') return;
+      showErrorBanner('Gagal memperbarui data filter. Menampilkan data sebelumnya.');
+    });
+  }
+
   // =========================================================================
   // Bind Events
   // =========================================================================
@@ -1401,12 +1551,11 @@
     $('#date-picker')?.addEventListener('change', (e) => {
       state.date = e.target.value || '';
       state.page = 1;
-      loadChartHistory();
-      loadHistoryTable();
+      handleAsyncFilter(() => Promise.all([loadChartHistory(), loadHistoryTable()]));
       showToast(state.date ? `Menampilkan tanggal ${state.date}.` : 'Kembali ke rentang terbaru.', 'info');
     });
 
-    // Live / Simulasi switcher (synced with actual state)
+    // Live / Simulasi switcher
     $$('[data-segmented="camera-mode"] .segmented-btn').forEach((btn) => {
       btn.addEventListener('click', () => {
         const nextMode = btn.dataset.value;
@@ -1415,7 +1564,15 @@
       });
     });
 
-    // Info Kamera collapsible drawer
+    // Box Deteksi toggle (On / Off)
+    $('#btn-toggle-overlay')?.addEventListener('click', (e) => {
+      state.showOverlay = !state.showOverlay;
+      e.currentTarget.setAttribute('aria-pressed', state.showOverlay ? 'true' : 'false');
+      $('#overlay-state-label').textContent = state.showOverlay ? 'On' : 'Off';
+      refreshMjpegSource();
+    });
+
+    // Info Kamera drawer
     $('#btn-camera-info')?.addEventListener('click', (e) => {
       state.cameraInfoOpen = !state.cameraInfoOpen;
       $('#camera-info-panel')?.classList.toggle('is-open', state.cameraInfoOpen);
@@ -1435,7 +1592,7 @@
       }
     });
 
-    // Prediction horizon (+1 / +3 / +6 Jam)
+    // Prediction horizon (+5 / +10 / +15 Menit)
     $$('[data-segmented="predict-horizon"] .segmented-btn').forEach((btn) => {
       btn.addEventListener('click', async () => {
         const val = Number(btn.dataset.value);
@@ -1446,12 +1603,12 @@
           await loadPrediction();
           renderTrendChart();
         } catch (err) {
-          showErrorBanner(`Gagal memuat prediksi +${val} Jam: ${err.message}`);
+          showErrorBanner(`Gagal memuat prediksi +${val} Menit.`);
         }
       });
     });
 
-    // Interactive KPI strip category highlight
+    // KPI strip category highlight
     const clearHighlight = () => {
       state.highlightedSeries = null;
       $$('[data-highlight-series]').forEach((el) => el.classList.remove('is-highlighted'));
@@ -1478,7 +1635,7 @@
     });
     $('#btn-clear-highlight')?.addEventListener('click', clearHighlight);
 
-    // Range chips
+    // Range chips (15m / 1h / 3h)
     $$('[data-range]').forEach((chip) => {
       chip.addEventListener('click', () => {
         const range = chip.dataset.range;
@@ -1486,8 +1643,9 @@
         state.range = range;
         state.page = 1;
         $$('[data-range]').forEach((el) => el.classList.toggle('is-active', el === chip));
-        loadChartHistory().then(() => renderTrendChart());
-        loadHistoryTable();
+        handleAsyncFilter(() =>
+          Promise.all([loadChartHistory().then(() => renderTrendChart()), loadHistoryTable()])
+        );
       });
     });
 
@@ -1518,10 +1676,7 @@
         state.userPickedHistoryView = true;
         state.historyView = btn.dataset.value;
         updateSegmentedThumb($('[data-segmented="history-view"]'), state.historyView);
-        if (state.historyRecordsMap.size > 0) {
-          $('#history-table-wrap').classList.toggle('hidden', state.historyView === 'cards');
-          $('#history-cards-wrap').classList.toggle('hidden', state.historyView !== 'cards');
-        }
+        toggleHistorySkeleton(false);
       });
     });
 
@@ -1534,10 +1689,7 @@
           if (nextView !== state.historyView) {
             state.historyView = nextView;
             updateSegmentedThumb($('[data-segmented="history-view"]'), nextView);
-            if (state.historyRecordsMap.size > 0) {
-              $('#history-table-wrap').classList.toggle('hidden', nextView === 'cards');
-              $('#history-cards-wrap').classList.toggle('hidden', nextView !== 'cards');
-            }
+            toggleHistorySkeleton(false);
           }
         }
       },
@@ -1550,7 +1702,7 @@
         state.statusFilter = chip.dataset.status || '';
         state.page = 1;
         $$('[data-status]').forEach((el) => el.classList.toggle('is-active', el === chip));
-        loadHistoryTable();
+        handleAsyncFilter(() => loadHistoryTable());
       });
     });
 
@@ -1560,8 +1712,8 @@
       searchDebounceTimer = setTimeout(() => {
         state.search = e.target.value || '';
         state.page = 1;
-        loadHistoryTable();
-      }, 260);
+        handleAsyncFilter(() => loadHistoryTable());
+      }, 250);
     });
 
     $('#btn-reset-filters')?.addEventListener('click', () => {
@@ -1572,8 +1724,7 @@
       $('#history-search').value = '';
       $('#date-picker').value = '';
       $$('[data-status]').forEach((el) => el.classList.toggle('is-active', (el.dataset.status || '') === ''));
-      loadChartHistory();
-      loadHistoryTable();
+      handleAsyncFilter(() => Promise.all([loadChartHistory(), loadHistoryTable()]));
       showToast('Filter direset.', 'info');
     });
 
@@ -1587,7 +1738,7 @@
           state.sort = state.sort === 'total_desc' ? 'total_asc' : 'total_desc';
         }
         state.page = 1;
-        loadHistoryTable();
+        handleAsyncFilter(() => loadHistoryTable());
       });
     });
 
@@ -1595,12 +1746,12 @@
     $('#btn-page-prev')?.addEventListener('click', () => {
       if (state.page > 1) {
         state.page -= 1;
-        loadHistoryTable();
+        handleAsyncFilter(() => loadHistoryTable());
       }
     });
     $('#btn-page-next')?.addEventListener('click', () => {
       state.page += 1;
-      loadHistoryTable();
+      handleAsyncFilter(() => loadHistoryTable());
     });
 
     // Modal trigger
@@ -1629,7 +1780,7 @@
     // Export CSV
     $('#btn-export-csv')?.addEventListener('click', () => {
       const params = new URLSearchParams({
-        range: state.date ? '24h' : state.range,
+        range: state.date ? '3h' : state.range,
         sort: state.sort,
       });
       if (state.date) params.set('date', state.date);
