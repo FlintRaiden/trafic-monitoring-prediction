@@ -153,7 +153,7 @@ class Config:
     # Encoding MJPEG ringan saat Box Deteksi / YOLO aktif
     MJPEG_MAX_WIDTH: int = int(os.getenv("MJPEG_MAX_WIDTH", "800"))
     MJPEG_JPEG_QUALITY: int = int(os.getenv("MJPEG_JPEG_QUALITY", "68"))
-    MJPEG_TARGET_FPS: int = int(os.getenv("MJPEG_TARGET_FPS", "14"))
+    MJPEG_TARGET_FPS: int = int(os.getenv("MJPEG_TARGET_FPS", "25"))
 
     # Rekaman lokal cadangan
     FALLBACK_VIDEO_REL: str = "videos/asia_afrika_sample.mp4"

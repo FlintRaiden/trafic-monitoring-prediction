@@ -365,15 +365,34 @@ class LiveCameraReader:
     def _reader_loop(self) -> None:
         consecutive_failures = 0
         last_frame_ts = time.perf_counter()
+        last_cap: Any | None = None
+        src_fps = 25.0
+        frame_interval = 1.0 / src_fps
+        next_deadline = time.perf_counter()
 
         while self._running:
             with self._lock:
                 cap = self._cap
+                cv2_mod = self._cv2
 
             if cap is None or not cap.isOpened():
+                last_cap = None
                 if not self._attempt_reconnect():
                     time.sleep(self.reconnect_delay)
+                next_deadline = time.perf_counter()
                 continue
+
+            if cap is not last_cap:
+                raw_fps = 0.0
+                if cv2_mod is not None:
+                    try:
+                        raw_fps = float(cap.get(cv2_mod.CAP_PROP_FPS))
+                    except Exception:
+                        raw_fps = 0.0
+                src_fps = raw_fps if 5.0 <= raw_fps <= 60.0 else 25.0
+                frame_interval = 1.0 / src_fps
+                last_cap = cap
+                next_deadline = time.perf_counter()
 
             try:
                 ok, frame = cap.read()
@@ -382,10 +401,13 @@ class LiveCameraReader:
 
             if not ok or frame is None:
                 consecutive_failures += 1
+                next_deadline = time.perf_counter()
                 if consecutive_failures >= 15:
                     logger.warning("Stream CCTV terputus; mencoba reconnect...")
                     consecutive_failures = 0
+                    last_cap = None
                     self._attempt_reconnect()
+                    next_deadline = time.perf_counter()
                 else:
                     time.sleep(0.08)
                 continue
@@ -402,6 +424,16 @@ class LiveCameraReader:
                 self._fps = (
                     0.85 * self._fps + 0.15 * inst_fps if self._fps > 0 else inst_fps
                 )
+
+            # Deadline-based FPS pacing agar segmen fMP4 tidak habis dibaca dalam beberapa ms
+            next_deadline += frame_interval
+            now_after = time.perf_counter()
+            if next_deadline < now_after - frame_interval:
+                next_deadline = now_after
+            else:
+                sleep_for = next_deadline - now_after
+                if sleep_for > 0:
+                    time.sleep(sleep_for)
 
     def _yolo_loop(self, model: Any) -> None:
         """Inferensi YOLO pada frame terbaru saja (frame skipping agar nol antrean lag)."""
