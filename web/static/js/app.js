@@ -37,8 +37,8 @@
     ambulance: '#DC2626',
     lowDot: '#0284C7',
     normalDot: '#16A34A',
-    heavyDot: '#D97706',
-    highDot: '#DC2626',
+    heavyDot: '#DC2626',
+    highDot: '#D97706',
     grid: '#EAE8E1',
     tick: '#636761',
   };
@@ -46,8 +46,8 @@
   const STATUS_LABELS = {
     low: 'Sepi',
     normal: 'Lancar',
-    heavy: 'Padat',
-    high: 'Macet',
+    heavy: 'Macet',
+    high: 'Padat',
   };
 
   const initialCameraMode = CAMERA_CFG.has_live_source ? 'live' : 'simulation';
@@ -131,8 +131,8 @@
     const key = String(status || '').trim().toLowerCase();
     if (key === 'low' || key === 'sepi') return 'status-low';
     if (key === 'normal' || key === 'lancar') return 'status-normal';
-    if (key === 'heavy' || key === 'padat') return 'status-heavy';
-    if (key === 'high' || key === 'macet') return 'status-high';
+    if (key === 'heavy' || key === 'macet') return 'status-heavy';
+    if (key === 'high' || key === 'padat') return 'status-high';
     return 'status-neutral';
   }
 
@@ -140,8 +140,8 @@
     const key = String(status || '').trim().toLowerCase();
     if (key === 'low' || key === 'sepi') return COLORS.lowDot;
     if (key === 'normal' || key === 'lancar') return COLORS.normalDot;
-    if (key === 'heavy' || key === 'padat') return COLORS.heavyDot;
-    if (key === 'high' || key === 'macet') return COLORS.highDot;
+    if (key === 'heavy' || key === 'macet') return COLORS.heavyDot;
+    if (key === 'high' || key === 'padat') return COLORS.highDot;
     return '#6E726B';
   }
 

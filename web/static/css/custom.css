@@ -38,13 +38,13 @@
   --status-normal-dot: #16a34a;
   --status-normal-bg: #dcfce7;
 
-  --status-heavy-text: #b45309;
-  --status-heavy-dot: #d97706;
-  --status-heavy-bg: #fef3c7;
+  --status-heavy-text: #b91c1c;
+  --status-heavy-dot: #dc2626;
+  --status-heavy-bg: #fee2e2;
 
-  --status-high-text: #b91c1c;
-  --status-high-dot: #dc2626;
-  --status-high-bg: #fee2e2;
+  --status-high-text: #b45309;
+  --status-high-dot: #d97706;
+  --status-high-bg: #fef3c7;
 
   --emergency-text: #991b1b;
   --emergency-bg: #fee2e2;
@@ -295,12 +295,12 @@ select:focus-visible,
   background-color: var(--status-normal-bg);
 }
 .status-heavy,
-.status-padat {
+.status-macet {
   color: var(--status-heavy-text);
   background-color: var(--status-heavy-bg);
 }
 .status-high,
-.status-macet {
+.status-padat {
   color: var(--status-high-text);
   background-color: var(--status-high-bg);
 }

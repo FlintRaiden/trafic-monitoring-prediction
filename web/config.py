@@ -44,8 +44,8 @@ SENSITIVE_QUERY_KEYS = {
 STATUS_LABELS: dict[str, str] = {
     "low": "Sepi",
     "normal": "Lancar",
-    "heavy": "Padat",
-    "high": "Macet",
+    "high": "Padat",
+    "heavy": "Macet",
 }
 
 STATUS_ALIASES: dict[str, str] = {
@@ -54,9 +54,9 @@ STATUS_ALIASES: dict[str, str] = {
     "normal": "normal",
     "lancar": "normal",
     "heavy": "heavy",
-    "padat": "heavy",
+    "padat": "high",
     "high": "high",
-    "macet": "high",
+    "macet": "heavy",
 }
 
 
@@ -211,19 +211,19 @@ class Config:
     DENSITY_THRESHOLDS: dict[str, int] = {
         "low_max": int(os.getenv("THRESHOLD_LOW_MAX", "70")),       # < 70: low (Sepi)
         "normal_max": int(os.getenv("THRESHOLD_NORMAL_MAX", "140")), # 70-139: normal (Lancar)
-        "heavy_max": int(os.getenv("THRESHOLD_HEAVY_MAX", "200")),   # 140-199: heavy (Padat), >=200: high (Macet)
+        "high_max": int(os.getenv("THRESHOLD_HIGH_MAX", "200")),   # 140-199: high (Padat), >=200: heavy (Macet)
     }
 
 
 def classify_density(total: int) -> str:
-    """Klasifikasikan kepadatan 4-level (`low` | `normal` | `heavy` | `high`)."""
+    """Klasifikasikan kepadatan 4-level (`low` | `normal` | `high` | `heavy`)."""
     if total < Config.DENSITY_THRESHOLDS["low_max"]:
         return "low"
     if total < Config.DENSITY_THRESHOLDS["normal_max"]:
         return "normal"
-    if total < Config.DENSITY_THRESHOLDS["heavy_max"]:
-        return "heavy"
-    return "high"
+    if total < Config.DENSITY_THRESHOLDS["high_max"]:
+        return "high"
+    return "heavy"
 
 
 def get_yolo_training_metrics() -> dict | None:

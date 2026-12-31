@@ -171,12 +171,12 @@ def seed_dummy_data(conn: sqlite3.Connection, intervals: int = 192) -> int:
         total = motor + mobil + bus + truk + ambulance
 
         kepadatan = classify_density(total)
-        fps = round(rng.uniform(19.5, 25.0) - (2.2 if kepadatan == "high" else 0.0), 1)
+        fps = round(rng.uniform(19.5, 25.0) - (2.2 if kepadatan == "heavy" else 0.0), 1)
         avg_conf = round(rng.uniform(0.64, 0.86), 2)
 
         if ambulance > 0:
             note = "Terdeteksi 1 Ambulance melintas Simpang Lima"
-        elif kepadatan == "high":
+        elif kepadatan == "heavy":
             note = "Antrean panjang di lengan Simpang Lima"
         elif kepadatan == "low":
             note = "Volume rendah, arus sangat lancar"

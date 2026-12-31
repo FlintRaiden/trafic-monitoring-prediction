@@ -677,8 +677,8 @@
             <button type="button" data-status="" class="chip-btn is-active px-3 py-1.5 rounded-full text-xs font-semibold">Semua</button>
             <button type="button" data-status="low" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Sepi</button>
             <button type="button" data-status="normal" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Lancar</button>
-            <button type="button" data-status="heavy" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Padat</button>
-            <button type="button" data-status="high" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Macet</button>
+            <button type="button" data-status="high" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Padat</button>
+            <button type="button" data-status="heavy" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Macet</button>
           </div>
 
           <div class="relative w-full sm:w-64">
@@ -780,8 +780,8 @@
       Simpang Lima — Jl. Asia Afrika, Bandung · Ambang per 15 menit (skala Traffic.csv):
       <span class="text-[#0369A1] font-medium">Sepi &lt; {{ camera_config.thresholds.low_max }}</span>,
       <span class="text-[#15803D] font-medium">Lancar {{ camera_config.thresholds.low_max }}–{{ camera_config.thresholds.normal_max - 1 }}</span>,
-      <span class="text-[#B45309] font-medium">Padat {{ camera_config.thresholds.normal_max }}–{{ camera_config.thresholds.heavy_max - 1 }}</span>,
-      <span class="text-[#B91C1C] font-medium">Macet ≥ {{ camera_config.thresholds.heavy_max }}</span>
+      <span class="text-[#B45309] font-medium">Padat {{ camera_config.thresholds.normal_max }}–{{ camera_config.thresholds.high_max - 1 }}</span>,
+      <span class="text-[#B91C1C] font-medium">Macet ≥ {{ camera_config.thresholds.high_max }}</span>
     </footer>
   </main>
 

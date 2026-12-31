@@ -100,8 +100,8 @@ class TestGraphifyBugfixes(unittest.TestCase):
     def test_03_history_status_case_and_alias_normalization(self) -> None:
         """#8 [P2]: Filter status menormalisasi huruf besar/kecil & alias ID/EN."""
         r_low = db_module.get_history_traffic(range_str="all", status="HIGH", db_path=self.test_db)
-        r_alias = db_module.get_history_traffic(range_str="all", status="  Macet ", db_path=self.test_db)
-        r_heavy = db_module.get_history_traffic(range_str="all", status="Padat", db_path=self.test_db)
+        r_alias = db_module.get_history_traffic(range_str="all", status="  Padat ", db_path=self.test_db)
+        r_heavy = db_module.get_history_traffic(range_str="all", status="Macet", db_path=self.test_db)
         r_low2 = db_module.get_history_traffic(range_str="all", status="SEPI", db_path=self.test_db)
         r_norm = db_module.get_history_traffic(range_str="all", status="lancar", db_path=self.test_db)
 
