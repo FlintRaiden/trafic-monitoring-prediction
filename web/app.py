@@ -133,7 +133,7 @@ def create_app() -> Flask:
     def api_traffic_history():
         try:
             date_str = request.args.get("date")
-            range_str = request.args.get("range", "1h")
+            range_str = request.args.get("range", "24h")
             status = request.args.get("status")
             source = request.args.get("source")
             sort_by = request.args.get("sort", "timestamp_desc")
@@ -164,13 +164,13 @@ def create_app() -> Flask:
     @app.route("/api/traffic/predict")
     def api_traffic_predict():
         try:
-            horizon_raw = request.args.get("horizon", "5")
+            horizon_raw = request.args.get("horizon", "15")
             horizon = int(horizon_raw) if horizon_raw.isdigit() else 0
-            if horizon not in {5, 10, 15}:
+            if horizon not in {15, 30, 45}:
                 return (
                     jsonify(
                         {
-                            "error": "Parameter 'horizon' hanya mendukung nilai 5, 10, atau 15 (menit)."
+                            "error": "Parameter 'horizon' hanya mendukung nilai 15, 30, atau 45 (menit)."
                         }
                     ),
                     400,
@@ -184,7 +184,7 @@ def create_app() -> Flask:
     def api_traffic_export():
         try:
             date_str = request.args.get("date")
-            range_str = request.args.get("range", "1h")
+            range_str = request.args.get("range", "24h")
             status = request.args.get("status")
             source = request.args.get("source")
             sort_by = request.args.get("sort", "timestamp_desc")
@@ -210,8 +210,10 @@ def create_app() -> Flask:
                     "Mobil",
                     "Bus",
                     "Truk",
+                    "Ambulance",
                     "Total Kendaraan",
                     "Kepadatan",
+                    "Status Label",
                     "FPS",
                     "Avg Confidence",
                     "Sumber",
@@ -227,8 +229,10 @@ def create_app() -> Flask:
                         row["mobil"],
                         row["bus"],
                         row["truk"],
+                        row["ambulance"],
                         row["total"],
                         row["kepadatan"],
+                        row["status_label"],
                         row["fps"],
                         row["avg_confidence"],
                         row["source"],

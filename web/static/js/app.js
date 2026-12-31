@@ -34,19 +34,28 @@
     mobil: '#334155',
     bus: '#D97706',
     truk: '#7C2D12',
-    lancarDot: '#16A34A',
-    padatDot: '#D97706',
-    macetDot: '#DC2626',
+    ambulance: '#DC2626',
+    lowDot: '#0284C7',
+    normalDot: '#16A34A',
+    heavyDot: '#D97706',
+    highDot: '#DC2626',
     grid: '#EAE8E1',
     tick: '#636761',
+  };
+
+  const STATUS_LABELS = {
+    low: 'Sepi',
+    normal: 'Lancar',
+    heavy: 'Padat',
+    high: 'Macet',
   };
 
   const initialCameraMode = CAMERA_CFG.has_live_source ? 'live' : 'simulation';
 
   const state = {
     date: '',
-    range: '1h', // 15m | 1h | 3h
-    horizon: 5, // 5 | 10 | 15 (menit)
+    range: '24h', // 3h | 12h | 24h (interval 15 menit)
+    horizon: 15, // 15 | 30 | 45 (menit)
     statusFilter: '',
     search: '',
     sort: 'timestamp_desc',
@@ -113,17 +122,26 @@
       .replace(/'/g, '&#39;');
   }
 
+  function statusLabel(status) {
+    const key = String(status || '').trim().toLowerCase();
+    return STATUS_LABELS[key] || status || '—';
+  }
+
   function statusClass(status) {
-    if (status === 'Lancar') return 'status-lancar';
-    if (status === 'Padat') return 'status-padat';
-    if (status === 'Macet') return 'status-macet';
+    const key = String(status || '').trim().toLowerCase();
+    if (key === 'low' || key === 'sepi') return 'status-low';
+    if (key === 'normal' || key === 'lancar') return 'status-normal';
+    if (key === 'heavy' || key === 'padat') return 'status-heavy';
+    if (key === 'high' || key === 'macet') return 'status-high';
     return 'status-neutral';
   }
 
   function statusDotColor(status) {
-    if (status === 'Lancar') return COLORS.lancarDot;
-    if (status === 'Padat') return COLORS.padatDot;
-    if (status === 'Macet') return COLORS.macetDot;
+    const key = String(status || '').trim().toLowerCase();
+    if (key === 'low' || key === 'sepi') return COLORS.lowDot;
+    if (key === 'normal' || key === 'lancar') return COLORS.normalDot;
+    if (key === 'heavy' || key === 'padat') return COLORS.heavyDot;
+    if (key === 'high' || key === 'macet') return COLORS.highDot;
     return '#6E726B';
   }
 
@@ -292,7 +310,8 @@
   }
 
   function isYoloLoaded() {
-    return Boolean(CAMERA_CFG.yolo_status && CAMERA_CFG.yolo_status.loaded);
+    const ys = CAMERA_CFG.yolo_status || {};
+    return Boolean(ys.loaded || ys.can_enable_box);
   }
 
   function syncOverlayButton() {
@@ -1043,22 +1062,36 @@
     }`;
 
     const badge = $('#kpi-status-badge');
-    const st = data.kepadatan || data.status || 'Lancar';
+    const st = data.kepadatan || data.status || 'normal';
+    const stText = data.status_label || statusLabel(st);
     badge.className = `status-badge ${statusClass(st)} shrink-0 mt-0.5`;
-    badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>${escapeHtml(st)}`;
+    badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>${escapeHtml(stText)}`;
 
     $('#kpi-subtitle').textContent = `Rata-rata: ${formatNumber(data.daily_avg || data.total)} · Maks: ${formatNumber(data.daily_max || data.total)}`;
 
-    // Info Kamera FPS & Confidence
+    // Indikator darurat Ambulance (muncul bila terdeteksi > 0)
+    const ambCount = Number(data.ambulance) || 0;
+    const ambEl = $('#kpi-ambulance-count');
+    if (ambEl) ambEl.textContent = formatNumber(ambCount);
+    const ambBadge = $('#ambulance-alert-badge');
+    const ambText = $('#ambulance-alert-text');
+    if (ambBadge) {
+      ambBadge.classList.toggle('hidden', ambCount <= 0);
+      if (ambText && ambCount > 0) {
+        ambText.textContent = ambCount > 1 ? `${ambCount} Ambulance terdeteksi` : 'Ambulance terdeteksi';
+      }
+    }
+
+    // Info Sistem FPS & Confidence
     const fpsEl = $('#info-fps');
     const confEl = $('#info-conf');
     if (fpsEl) fpsEl.textContent = (Number(data.fps) || 0).toFixed(1);
     if (confEl) confEl.textContent = `${Math.round((Number(data.avg_confidence) || 0) * 100)}%`;
 
-    // Compact responsive HUD pill
+    // Compact slim status bar below video
     const hudText = $('#hud-status-text');
     const hudDot = $('#hud-status-dot');
-    if (hudText) hudText.textContent = `${formatNumber(data.total)} kend/mnt · ${st}`;
+    if (hudText) hudText.textContent = `${formatNumber(data.total)} kend/15m · ${stText}`;
     if (hudDot) hudDot.style.backgroundColor = statusDotColor(st);
   }
 
@@ -1066,17 +1099,17 @@
     const target = res.target;
     if (!target) return;
 
-    // Accurate model label matching #12 rule
     const isXgb = res.model_status === 'xgboost';
     $('#predict-model-label').textContent = isXgb ? 'XGBoost' : 'Baseline';
     $('#pred-target-time').textContent = `${target.time} (${target.day_name})`;
     animateCount($('#pred-total'), state.prevKpi.predTotal, target.total, 400);
     state.prevKpi.predTotal = target.total;
 
-    const st = target.kepadatan || target.status || 'Lancar';
+    const st = target.kepadatan || target.status || 'normal';
+    const stText = target.status_label || statusLabel(st);
     const badge = $('#pred-status-badge');
     badge.className = `status-badge ${statusClass(st)} shrink-0 mt-1`;
-    badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>${escapeHtml(st)}`;
+    badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>${escapeHtml(stText)}`;
 
     const delta = Number(target.delta_persen) || 0;
     const sign = delta > 0 ? '+' : '';
@@ -1251,7 +1284,7 @@
                 },
                 label: (ctx) => {
                   if (ctx.parsed.y === null || ctx.parsed.y === undefined) return null;
-                  return ` ${ctx.dataset.label}: ${formatNumber(ctx.parsed.y)} kend/mnt`;
+                  return ` ${ctx.dataset.label}: ${formatNumber(ctx.parsed.y)} kend/15m`;
                 },
               },
             },
@@ -1301,7 +1334,7 @@
     $('#comp-bus-pct').textContent = `${((bus / displaySum) * 100).toFixed(1)}%`;
     $('#comp-truk-pct').textContent = `${((truk / displaySum) * 100).toFixed(1)}%`;
 
-    const rangeLabel = state.range === '15m' ? '15 Menit' : state.range === '3h' ? '3 Jam' : '1 Jam';
+    const rangeLabel = state.range === '3h' ? '3 Jam' : state.range === '12h' ? '12 Jam' : '24 Jam';
     $('#comp-range-subtitle').textContent = state.date
       ? `${state.date} (${rangeLabel})`
       : `Rentang aktif: ${rangeLabel}`;
@@ -1439,7 +1472,7 @@
           <td class="px-4 py-3.5 whitespace-nowrap">
             <span class="status-badge ${statusClass(st)}">
               <span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>
-              ${escapeHtml(st)}
+              ${escapeHtml(r.status_label || statusLabel(st))}
             </span>
           </td>
           <td class="px-4 py-3.5 text-right tabular-nums text-xs text-[#636761] hidden xl:table-cell">${Number(r.fps || 0).toFixed(1)}</td>
@@ -1464,11 +1497,11 @@
             </div>
             <span class="status-badge ${statusClass(st)}">
               <span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>
-              ${escapeHtml(st)}
+              ${escapeHtml(r.status_label || statusLabel(st))}
             </span>
           </div>
           <div class="flex items-baseline justify-between gap-2">
-            <span class="text-xs text-[#636761]">Kendaraan / menit</span>
+            <span class="text-xs text-[#636761]">Kendaraan / 15 mnt</span>
             <span class="text-xl font-bold text-[#181A18] tabular-nums">${formatNumber(r.total)}</span>
           </div>
           <div class="grid grid-cols-4 divide-x divide-[#ECEAE3] text-[11px] tabular-nums pt-2.5 border-t border-[#ECEAE3]">
@@ -1529,13 +1562,14 @@
     const bPct = ((record.bus / totalSafe) * 100).toFixed(1);
     const tPct = ((record.truk / totalSafe) * 100).toFixed(1);
     const st = record.kepadatan || record.status;
+    const stText = record.status_label || statusLabel(st);
 
     $('#modal-subtitle').textContent = `${record.day_name}, ${record.date} · ${record.time} WIB`;
     $('#modal-total').textContent = formatNumber(record.total);
 
     const badge = $('#modal-status-badge');
     badge.className = `status-badge ${statusClass(st)}`;
-    badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>${escapeHtml(st)}`;
+    badge.innerHTML = `<span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>${escapeHtml(stText)}`;
 
     $('#modal-motor').textContent = formatNumber(record.motor);
     $('#modal-mobil').textContent = formatNumber(record.mobil);

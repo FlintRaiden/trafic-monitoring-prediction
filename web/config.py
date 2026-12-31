@@ -1,22 +1,25 @@
 """Konfigurasi aplikasi Traffic Monitor — Simpang Lima, Jl. Asia Afrika, Bandung.
 
-Mendukung arsitektur pemantauan real-time YOLO + prediksi XGBoost skala menit,
-dengan sanitasi kredensial/token pada URL stream sebelum dikirim ke client.
+Terintegrasi dengan model YOLO 5-kelas (`runs/detect/train/weights/best.pt`),
+metrik training (`runs/detect/train/results.csv`), HLS fMP4 pass-through proxy,
+dan skema 4 status kepadatan interval 15 menit sesuai `Traffic.csv`.
 """
 
 from __future__ import annotations
 
+import csv
 import os
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 BASE_DIR = Path(__file__).resolve().parent
+REPO_ROOT = BASE_DIR.parent
 
 try:
     from dotenv import load_dotenv
 
     load_dotenv(BASE_DIR / ".env")
-    load_dotenv(BASE_DIR.parent / ".env")
+    load_dotenv(REPO_ROOT / ".env")
 except ImportError:
     pass
 
@@ -37,12 +40,39 @@ SENSITIVE_QUERY_KEYS = {
     "bearer",
 }
 
+# Pemetaan 4 status Traffic.csv <-> label UI Bahasa Indonesia
+STATUS_LABELS: dict[str, str] = {
+    "low": "Sepi",
+    "normal": "Lancar",
+    "heavy": "Padat",
+    "high": "Macet",
+}
+
+STATUS_ALIASES: dict[str, str] = {
+    "low": "low",
+    "sepi": "low",
+    "normal": "normal",
+    "lancar": "normal",
+    "heavy": "heavy",
+    "padat": "heavy",
+    "high": "high",
+    "macet": "high",
+}
+
+
+def normalize_status_key(raw: str | None) -> str:
+    """Normalisasi input status (English/Indonesia, bebas huruf besar/kecil)."""
+    if not raw:
+        return ""
+    return STATUS_ALIASES.get(raw.strip().lower(), "")
+
+
+def get_status_label(status_key: str) -> str:
+    return STATUS_LABELS.get((status_key or "").strip().lower(), status_key)
+
 
 def sanitize_stream_url(raw_url: str | None) -> str:
-    """Hapus kredensial (user:pass@) dan query param sensitif dari URL stream.
-
-    Mengembalikan string kosong bila URL tidak valid atau kosong.
-    """
+    """Hapus kredensial (user:pass@) dan query param sensitif dari URL stream."""
     if not raw_url:
         return ""
     value = raw_url.strip()
@@ -55,16 +85,13 @@ def sanitize_stream_url(raw_url: str | None) -> str:
         return ""
 
     if not parts.scheme or not parts.hostname:
-        # Hindari mengembalikan string path/sumber mentah yang tidak tervalidasi
         return ""
 
-    # Bangun ulang netloc tanpa username/password
     host = parts.hostname
     if ":" in host and not host.startswith("["):
         host = f"[{host}]"
     netloc = f"{host}:{parts.port}" if parts.port is not None else host
 
-    # Filter query string sensitif
     clean_query_items: list[tuple[str, str]] = []
     if parts.query:
         for k, v in parse_qsl(parts.query, keep_blank_values=True):
@@ -83,7 +110,7 @@ def sanitize_stream_url(raw_url: str | None) -> str:
 
 
 class Config:
-    """Pengaturan server, database, sumber ATCS, YOLO, dan XGBoost."""
+    """Pengaturan server, database, ATCS SP Lima, YOLO, dan XGBoost."""
 
     # Flask
     SECRET_KEY: str = os.getenv("SECRET_KEY", "dev-traffic-monitor-asia-afrika")
@@ -91,29 +118,27 @@ class Config:
     HOST: str = os.getenv("FLASK_HOST", "0.0.0.0")
     PORT: int = int(os.getenv("FLASK_PORT", "5000"))
 
-    # Database (SQLite default; siap migrasi ke MySQL lewat DB_ENGINE/DATABASE_URL)
+    # Database SQLite (siap migrasi ke MySQL)
     DB_ENGINE: str = os.getenv("DB_ENGINE", "sqlite").lower()
     SQLITE_PATH: Path = Path(
         os.getenv("SQLITE_PATH", str(BASE_DIR / "data" / "traffic.db"))
     )
     DATABASE_URL: str = os.getenv("DATABASE_URL", "")
 
-    # Polling frontend (10 detik agar server lokal ringan)
+    # Polling frontend (10 detik agar ringan)
     REFRESH_INTERVAL_SEC: int = int(os.getenv("REFRESH_INTERVAL_SEC", "10"))
 
-    # Agregasi per menit & horizon prediksi (menit)
-    AGGREGATION_INTERVAL_SEC: int = int(os.getenv("AGGREGATION_INTERVAL_SEC", "60"))
-    PREDICTION_HORIZONS: list[int] = [5, 10, 15]
-    SEED_MINUTES: int = int(os.getenv("SEED_MINUTES", "180"))
+    # Agregasi per 15 menit & horizon prediksi (+15, +30, +45 menit) sesuai Traffic.csv
+    AGGREGATION_INTERVAL_SEC: int = int(os.getenv("AGGREGATION_INTERVAL_SEC", "900"))
+    PREDICTION_HORIZONS: list[int] = [15, 30, 45]
+    SEED_INTERVALS_15M: int = int(os.getenv("SEED_INTERVALS_15M", "192"))
 
     # Stream & ATCS Bandung (Simpang Lima — Jl. Asia Afrika)
-    # STREAM_MODE: "auto" | "mjpeg_yolo" | "mjpeg" | "hls" | "youtube" | "simulasi" | "fallback"
     STREAM_MODE: str = os.getenv(
         "STREAM_MODE", os.getenv("CAMERA_MODE", "auto")
     ).lower()
     CAMERA_MODE: str = STREAM_MODE
 
-    # Live CCTV ATCS Dishub Kota Bandung (telah diuji OpenCV: BUKA True, FRAME True)
     CAMERA_SOURCE_URL: str = os.getenv(
         "CAMERA_SOURCE_URL",
         "https://atcs-dishub.bandung.go.id:1990/SimpangLima/video1_stream.m3u8",
@@ -125,20 +150,30 @@ class Config:
     CAMERA_YOUTUBE_URL: str = os.getenv("CAMERA_YOUTUBE_URL", "")
     CAMERA_MJPEG_SOURCE: str = os.getenv("CAMERA_MJPEG_SOURCE", "")
 
-    # Pengaturan ringan encoding MJPEG fallback (max lebar 640px, JPEG quality 65)
-    MJPEG_MAX_WIDTH: int = int(os.getenv("MJPEG_MAX_WIDTH", "640"))
-    MJPEG_JPEG_QUALITY: int = int(os.getenv("MJPEG_JPEG_QUALITY", "65"))
-    MJPEG_TARGET_FPS: int = int(os.getenv("MJPEG_TARGET_FPS", "12"))
+    # Encoding MJPEG ringan saat Box Deteksi / YOLO aktif
+    MJPEG_MAX_WIDTH: int = int(os.getenv("MJPEG_MAX_WIDTH", "800"))
+    MJPEG_JPEG_QUALITY: int = int(os.getenv("MJPEG_JPEG_QUALITY", "68"))
+    MJPEG_TARGET_FPS: int = int(os.getenv("MJPEG_TARGET_FPS", "14"))
 
-    # Rekaman lokal cadangan (relatif terhadap static/)
+    # Rekaman lokal cadangan
     FALLBACK_VIDEO_REL: str = "videos/asia_afrika_sample.mp4"
     FALLBACK_VIDEO_URL: str = os.getenv(
         "FALLBACK_VIDEO_URL", "/static/videos/asia_afrika_sample.mp4"
     )
 
-    # Konfigurasi AI: YOLO (deteksi kendaraan) & XGBoost (prediksi jangka pendek)
-    YOLO_MODEL_PATH: str = os.getenv("YOLO_MODEL_PATH", "models/best.pt")
+    # Model YOLO terlatih (relatif terhadap root repo) & hasil evaluasi training
+    YOLO_MODEL_PATH: str = os.getenv(
+        "YOLO_MODEL_PATH",
+        str(REPO_ROOT / "runs" / "detect" / "train" / "weights" / "best.pt"),
+    )
+    YOLO_RESULTS_CSV_PATH: str = os.getenv(
+        "YOLO_RESULTS_CSV_PATH",
+        str(REPO_ROOT / "runs" / "detect" / "train" / "results.csv"),
+    )
     YOLO_CONFIDENCE: float = float(os.getenv("YOLO_CONFIDENCE", "0.35"))
+    YOLO_IMGSZ: int = int(os.getenv("YOLO_IMGSZ", "416"))
+
+    # Model XGBoost (belum tersedia di repo -> default False / Baseline)
     XGB_MODEL_PATH: str = os.getenv("XGB_MODEL_PATH", "models/xgb_traffic.json")
     USE_TRAINED_MODEL: bool = os.getenv("USE_TRAINED_MODEL", "false").lower() in {
         "1",
@@ -163,34 +198,85 @@ class Config:
             "Timur ↔ Barat (Koridor Asia Afrika / Gatot Subroto / Ahmad Yani)",
         ),
         "coordinates": os.getenv("CAMERA_COORDS", "-6.92190, 107.61942"),
-        "resolution": os.getenv("CAMERA_RESOLUTION", "1280 × 720 (Adaptif)"),
+        "resolution": os.getenv("CAMERA_RESOLUTION", "640 × 480 (25 FPS Native)"),
         "provider": os.getenv(
             "CAMERA_PROVIDER", "ATCS Dishub Kota Bandung (atcs-dishub.bandung.go.id)"
         ),
     }
 
-    # Ambang batas kepadatan per menit (kendaraan / menit)
+    # Ambang batas 4 status kepadatan per 15 menit (selaras distribusi Traffic.csv)
     DENSITY_THRESHOLDS: dict[str, int] = {
-        "lancar_max": int(os.getenv("THRESHOLD_LANCAR_MAX", "18")),  # < 18: Lancar
-        "padat_max": int(os.getenv("THRESHOLD_PADAT_MAX", "32")),    # 18-31: Padat, >=32: Macet
+        "low_max": int(os.getenv("THRESHOLD_LOW_MAX", "70")),       # < 70: low (Sepi)
+        "normal_max": int(os.getenv("THRESHOLD_NORMAL_MAX", "140")), # 70-139: normal (Lancar)
+        "heavy_max": int(os.getenv("THRESHOLD_HEAVY_MAX", "200")),   # 140-199: heavy (Padat), >=200: high (Macet)
     }
 
 
 def classify_density(total: int) -> str:
-    """Klasifikasikan kepadatan berdasarkan total kendaraan per menit."""
-    if total < Config.DENSITY_THRESHOLDS["lancar_max"]:
-        return "Lancar"
-    if total < Config.DENSITY_THRESHOLDS["padat_max"]:
-        return "Padat"
-    return "Macet"
+    """Klasifikasikan kepadatan 4-level (`low` | `normal` | `heavy` | `high`)."""
+    if total < Config.DENSITY_THRESHOLDS["low_max"]:
+        return "low"
+    if total < Config.DENSITY_THRESHOLDS["normal_max"]:
+        return "normal"
+    if total < Config.DENSITY_THRESHOLDS["heavy_max"]:
+        return "heavy"
+    return "high"
+
+
+def get_yolo_training_metrics() -> dict | None:
+    """Baca baris terakhir `runs/detect/train/results.csv` untuk Info Sistem."""
+    csv_path = Path(Config.YOLO_RESULTS_CSV_PATH)
+    if not csv_path.is_file():
+        return None
+    try:
+        with csv_path.open("r", encoding="utf-8-sig", newline="") as fh:
+            rows = list(csv.DictReader(fh))
+        if not rows:
+            return None
+        last = {k.strip(): (v or "").strip() for k, v in rows[-1].items() if k}
+
+        def to_float(key: str) -> float | None:
+            raw = last.get(key, "")
+            try:
+                return round(float(raw), 4)
+            except ValueError:
+                return None
+
+        best_map50 = None
+        best_epoch = None
+        for r in rows:
+            clean = {k.strip(): (v or "").strip() for k, v in r.items() if k}
+            try:
+                val = float(clean.get("metrics/mAP50(B)", ""))
+                ep = int(float(clean.get("epoch", "0")))
+                if best_map50 is None or val > best_map50:
+                    best_map50 = round(val, 4)
+                    best_epoch = ep
+            except ValueError:
+                continue
+
+        epoch_raw = last.get("epoch", "")
+        epoch = int(float(epoch_raw)) if epoch_raw else len(rows)
+
+        return {
+            "epoch": epoch,
+            "precision": to_float("metrics/precision(B)"),
+            "recall": to_float("metrics/recall(B)"),
+            "map50": to_float("metrics/mAP50(B)"),
+            "map50_95": to_float("metrics/mAP50-95(B)"),
+            "best_map50": best_map50,
+            "best_epoch": best_epoch,
+            "source_file": "runs/detect/train/results.csv",
+        }
+    except Exception:
+        return None
 
 
 def get_public_camera_config() -> dict:
-    """Kembalikan konfigurasi kamera yang aman (tanpa kredensial/token) ke client."""
+    """Kembalikan konfigurasi kamera aman (tanpa kredensial/token) ke client."""
     fallback_file = BASE_DIR / "static" / Config.FALLBACK_VIDEO_REL
     has_fallback_file = fallback_file.is_file()
 
-    # Sanitasi seluruh URL stream eksternal sebelum diekspos
     safe_source_url = sanitize_stream_url(Config.CAMERA_SOURCE_URL)
     safe_hls_url = sanitize_stream_url(Config.CAMERA_HLS_URL) or safe_source_url
     safe_youtube_url = sanitize_stream_url(Config.CAMERA_YOUTUBE_URL)
@@ -210,9 +296,7 @@ def get_public_camera_config() -> dict:
         active_url = safe_youtube_url
         effective_mode = "youtube" if active_url else "fallback"
     elif mode == "auto":
-        # Prioritaskan HLS (index.m3u8 via hls.js) karena decoding browser jauh lebih ringan;
-        # frontend otomatis fallback ke /video_feed (MJPEG) bila HLS gagal/CORS,
-        # atau memakai /video_feed saat model YOLO tersedia & Box Deteksi aktif.
+        # Default polos: putar fMP4 HLS lewat pass-through proxy /hls_proxy/index.m3u8
         if safe_hls_url:
             active_url = safe_hls_url
             effective_mode = "hls"
@@ -247,10 +331,13 @@ def get_public_camera_config() -> dict:
         "aggregation_interval_sec": Config.AGGREGATION_INTERVAL_SEC,
         "prediction_horizons": Config.PREDICTION_HORIZONS,
         "thresholds": Config.DENSITY_THRESHOLDS,
+        "status_labels": STATUS_LABELS,
         "yolo": {
-            "model_path": Config.YOLO_MODEL_PATH,
+            "model_path": "runs/detect/train/weights/best.pt",
             "confidence": Config.YOLO_CONFIDENCE,
-            "classes": ["motor", "mobil", "bus", "truk"],
+            "imgsz": Config.YOLO_IMGSZ,
+            "classes": ["Ambulance", "Bus", "Car", "Motorcycle", "Truck"],
+            "training_metrics": get_yolo_training_metrics(),
         },
         "xgboost": {
             "model_path": Config.XGB_MODEL_PATH,

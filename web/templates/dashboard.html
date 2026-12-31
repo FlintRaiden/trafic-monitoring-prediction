@@ -220,16 +220,23 @@
           ></canvas>
         </div>
 
-        <!-- Slim Status Bar Directly Below Video (never covers native Dishub timestamp) -->
-        <div class="px-4 sm:px-5 py-2 bg-white border-t border-[#ECEAE3] flex items-center justify-between gap-3 text-xs">
+          <!-- Slim Status Bar Directly Below Video (never covers native Dishub timestamp) -->
+        <div class="px-4 sm:px-5 py-2 bg-white border-t border-[#ECEAE3] flex flex-wrap items-center justify-between gap-2 text-xs">
           <span class="text-[#636761] tabular-nums flex items-center gap-1.5 truncate">
             <span class="w-1.5 h-1.5 rounded-full bg-[#6E726B] shrink-0" aria-hidden="true"></span>
             <span id="hud-clock">--:--:-- WIB</span>
           </span>
-          <span id="hud-status-pill" class="text-[#181A18] font-semibold tabular-nums flex items-center gap-1.5 shrink-0">
-            <span id="hud-status-dot" class="w-1.5 h-1.5 rounded-full bg-[#D97706] shrink-0" aria-hidden="true"></span>
-            <span id="hud-status-text">-- kend/mnt</span>
-          </span>
+          <div class="flex items-center gap-2 shrink-0">
+            <!-- Emergency Ambulance Alert Badge (only shown when ambulance > 0) -->
+            <span id="ambulance-alert-badge" class="hidden status-badge ambulance-alert text-[11px] py-1 px-2.5" role="status">
+              <span class="live-dot is-pulsing bg-[#DC2626] text-[#DC2626]"></span>
+              <span id="ambulance-alert-text">Ambulance terdeteksi</span>
+            </span>
+            <span id="hud-status-pill" class="text-[#181A18] font-semibold tabular-nums flex items-center gap-1.5">
+              <span id="hud-status-dot" class="w-1.5 h-1.5 rounded-full bg-[#D97706] shrink-0" aria-hidden="true"></span>
+              <span id="hud-status-text">-- kend/15m</span>
+            </span>
+          </div>
         </div>
 
         <!-- Controls Bar -->
@@ -285,7 +292,7 @@
                 <line x1="12" y1="16" x2="12" y2="12"></line>
                 <line x1="12" y1="8" x2="12.01" y2="8"></line>
               </svg>
-              <span>Info Kamera</span>
+              <span>Info Sistem</span>
             </button>
 
             <button
@@ -306,7 +313,7 @@
           </div>
         </div>
 
-        <!-- Collapsible Info Kamera Drawer (technical & YOLO details live here cleanly) -->
+        <!-- Collapsible Info Sistem Drawer (YOLO training metrics from results.csv + tech info) -->
         <div id="camera-info-panel" class="collapse-panel bg-white border-t border-[#ECEAE3]">
           <div class="px-4 sm:px-5 py-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 text-xs">
             <div>
@@ -314,27 +321,38 @@
               <p class="text-[#181A18] mt-0.5">{{ camera_config.camera_info.location }}</p>
             </div>
             <div>
-              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Arah Pantauan</p>
-              <p class="text-[#181A18] mt-0.5">{{ camera_config.camera_info.direction }}</p>
-            </div>
-            <div>
               <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Sumber Aktif</p>
               <p id="info-connection-status" class="text-[#181A18] font-medium mt-0.5">Simulasi skematik</p>
             </div>
             <div>
-              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Deteksi YOLO</p>
+              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Performa Stream / Deteksi</p>
               <p class="text-[#181A18] mt-0.5 tabular-nums">
                 FPS <span id="info-fps" class="font-semibold">--</span> · Conf <span id="info-conf" class="font-semibold">--</span>
               </p>
             </div>
             <div>
-              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Koordinat</p>
-              <p class="text-[#181A18] mt-0.5 tabular-nums">{{ camera_config.camera_info.coordinates }}</p>
+              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Model YOLO (5 Kelas)</p>
+              <p class="text-[#181A18] mt-0.5">
+                <code class="text-[#0F766E]">{{ camera_config.yolo.model_path }}</code>
+                <span class="block text-[11px] text-[#636761] mt-0.5">{{ camera_config.yolo.classes | join(', ') }}</span>
+              </p>
             </div>
             <div>
-              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Catatan Teknis</p>
+              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Evaluasi Training YOLO</p>
+              {% set ym = camera_config.yolo.training_metrics %}
+              {% if ym %}
+              <p class="text-[#181A18] mt-0.5 tabular-nums">
+                Epoch <strong>{{ ym.epoch }}</strong> · mAP@50 <strong>{{ "%.1f"|format((ym.map50 or 0) * 100) }}%</strong> · mAP50-95 <strong>{{ "%.1f"|format((ym.map50_95 or 0) * 100) }}%</strong>
+                <span class="block text-[11px] text-[#636761]">Precision {{ "%.1f"|format((ym.precision or 0) * 100) }}% · Recall {{ "%.1f"|format((ym.recall or 0) * 100) }}%</span>
+              </p>
+              {% else %}
+              <p class="text-[#636761] mt-0.5">results.csv belum tersedia</p>
+              {% endif %}
+            </div>
+            <div>
+              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Model Prediksi</p>
               <p class="text-[#636761] mt-0.5">
-                Isi URL ATCS di <code class="text-[#0F766E]">web/config.py</code> atau model <code class="text-[#0F766E]">best.pt</code> / <code class="text-[#0F766E]">xgb_traffic.json</code>.
+                Baseline 15 menit (menunggu file XGBoost di <code class="text-[#0F766E]">models/xgb_traffic.json</code>).
               </p>
             </div>
           </div>
@@ -354,7 +372,7 @@
                   <span id="kpi-total" class="text-4xl font-bold tracking-tight text-[#181A18] tabular-nums leading-none">
                     <span class="skeleton inline-block w-20 h-9 align-middle"></span>
                   </span>
-                  <span class="text-xs text-[#636761]">kend/menit</span>
+                  <span class="text-xs text-[#636761]">kend/15 mnt</span>
                 </div>
               </div>
               <span id="kpi-status-badge" class="status-badge status-neutral shrink-0 mt-0.5">--</span>
@@ -442,8 +460,8 @@
             </button>
           </div>
           <div class="px-4 py-1.5 bg-[#FAFAF7] border-t border-[#ECEAE3] flex items-center justify-between text-[11px] text-[#636761]">
-            <span>Klik kategori untuk filter grafik</span>
-            <button id="btn-clear-highlight" type="button" class="hidden text-[#0F766E] font-semibold hover:underline">Reset</button>
+            <span>Ambulance: <strong id="kpi-ambulance-count" class="tabular-nums text-[#181A18]">0</strong></span>
+            <button id="btn-clear-highlight" type="button" class="hidden text-[#0F766E] font-semibold hover:underline">Reset filter</button>
           </div>
         </div>
 
@@ -455,12 +473,12 @@
               <span id="predict-model-label" class="text-[11px] font-medium text-[#636761] truncate">Baseline</span>
             </div>
 
-            <!-- Segmented Control (+5 / +10 / +15 Menit) -->
+            <!-- Segmented Control (+15 / +30 / +45 Menit) -->
             <div class="segmented-group w-full" data-segmented="predict-horizon" role="group" aria-label="Pilih rentang prediksi menit">
               <span class="segmented-thumb" aria-hidden="true"></span>
-              <button type="button" data-value="5" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="true">+5 Mnt</button>
-              <button type="button" data-value="10" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="false">+10 Mnt</button>
-              <button type="button" data-value="15" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="false">+15 Mnt</button>
+              <button type="button" data-value="15" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="true">+15 Mnt</button>
+              <button type="button" data-value="30" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="false">+30 Mnt</button>
+              <button type="button" data-value="45" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="false">+45 Mnt</button>
             </div>
           </div>
 
@@ -475,7 +493,7 @@
                   <span id="pred-total" class="text-4xl font-bold tracking-tight text-[#181A18] tabular-nums leading-none">
                     <span class="skeleton inline-block w-16 h-9 align-middle"></span>
                   </span>
-                  <span class="text-xs text-[#636761]">kend/menit</span>
+                  <span class="text-xs text-[#636761]">kend/15 mnt</span>
                 </div>
               </div>
               <span id="pred-status-badge" class="status-badge status-neutral shrink-0 mt-1">--</span>
@@ -519,15 +537,15 @@
           <div>
             <h2 class="text-base font-bold tracking-tight text-[#181A18]">Tren Lalu Lintas Aktual vs Prediksi</h2>
             <p class="text-xs text-[#636761] mt-0.5">
-              Garis solid aktual (per menit) · Garis putus-putus proyeksi <span id="chart-horizon-text" class="text-[#0F766E] font-semibold">+5 Menit</span>
+              Garis solid aktual (per 15 menit) · Garis putus-putus proyeksi <span id="chart-horizon-text" class="text-[#0F766E] font-semibold">+15 Menit</span>
             </p>
           </div>
 
-          <!-- Minute Range Chips -->
+          <!-- 15m-based Range Chips -->
           <div class="flex items-center gap-1.5" role="group" aria-label="Pilih rentang waktu grafik">
-            <button type="button" data-range="15m" class="chip-btn touch-target px-3 py-1.5 rounded-lg text-xs font-semibold">15 Menit</button>
-            <button type="button" data-range="1h" class="chip-btn is-active touch-target px-3 py-1.5 rounded-lg text-xs font-semibold">1 Jam</button>
             <button type="button" data-range="3h" class="chip-btn touch-target px-3 py-1.5 rounded-lg text-xs font-semibold">3 Jam</button>
+            <button type="button" data-range="12h" class="chip-btn touch-target px-3 py-1.5 rounded-lg text-xs font-semibold">12 Jam</button>
+            <button type="button" data-range="24h" class="chip-btn is-active touch-target px-3 py-1.5 rounded-lg text-xs font-semibold">24 Jam</button>
           </div>
         </div>
 
@@ -564,7 +582,7 @@
         <div class="flex items-start justify-between gap-2 mb-4">
           <div class="min-w-0">
             <h2 class="text-base font-bold tracking-tight text-[#181A18]">Komposisi Kendaraan</h2>
-            <p id="comp-range-subtitle" class="text-xs text-[#636761] mt-0.5 truncate">Rentang aktif: 1 Jam</p>
+            <p id="comp-range-subtitle" class="text-xs text-[#636761] mt-0.5 truncate">Rentang aktif: 24 Jam</p>
           </div>
 
           <div class="segmented-group shrink-0" data-segmented="comp-chart" role="group" aria-label="Jenis grafik komposisi">
@@ -617,7 +635,7 @@
       <div class="p-5 border-b border-[#ECEAE3] space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 class="text-base font-bold tracking-tight text-[#181A18]">Riwayat Agregasi per Menit</h2>
+            <h2 class="text-base font-bold tracking-tight text-[#181A18]">Riwayat Interval 15 Menit</h2>
             <p class="text-xs text-[#636761] mt-0.5">Klik baris untuk melihat rincian deteksi &amp; confidence</p>
           </div>
 
@@ -646,9 +664,10 @@
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter kepadatan">
             <button type="button" data-status="" class="chip-btn is-active px-3 py-1.5 rounded-full text-xs font-semibold">Semua</button>
-            <button type="button" data-status="Lancar" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Lancar</button>
-            <button type="button" data-status="Padat" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Padat</button>
-            <button type="button" data-status="Macet" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Macet</button>
+            <button type="button" data-status="low" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Sepi</button>
+            <button type="button" data-status="normal" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Lancar</button>
+            <button type="button" data-status="heavy" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Padat</button>
+            <button type="button" data-status="high" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Macet</button>
           </div>
 
           <div class="relative w-full sm:w-64">
@@ -747,10 +766,11 @@
 
     <!-- Minimal Footer -->
     <footer class="text-center text-xs text-[#636761] pt-2 pb-4">
-      Simpang Lima — Jl. Asia Afrika, Bandung · Ambang kepadatan per menit:
-      <span class="text-[#15803D] font-medium">Lancar &lt; {{ camera_config.thresholds.lancar_max }}</span>,
-      <span class="text-[#B45309] font-medium">Padat {{ camera_config.thresholds.lancar_max }}–{{ camera_config.thresholds.padat_max - 1 }}</span>,
-      <span class="text-[#B91C1C] font-medium">Macet ≥ {{ camera_config.thresholds.padat_max }}</span> kend/menit
+      Simpang Lima — Jl. Asia Afrika, Bandung · Ambang per 15 menit (skala Traffic.csv):
+      <span class="text-[#0369A1] font-medium">Sepi &lt; {{ camera_config.thresholds.low_max }}</span>,
+      <span class="text-[#15803D] font-medium">Lancar {{ camera_config.thresholds.low_max }}–{{ camera_config.thresholds.normal_max - 1 }}</span>,
+      <span class="text-[#B45309] font-medium">Padat {{ camera_config.thresholds.normal_max }}–{{ camera_config.thresholds.heavy_max - 1 }}</span>,
+      <span class="text-[#B91C1C] font-medium">Macet ≥ {{ camera_config.thresholds.heavy_max }}</span>
     </footer>
   </main>
 
@@ -799,7 +819,7 @@
     <div class="modal-dialog w-full sm:max-w-md rounded-t-2xl sm:rounded-xl bg-white border border-[#E4E2DA] shadow-xl overflow-hidden">
       <div class="px-5 py-4 border-b border-[#ECEAE3] flex items-center justify-between gap-3">
         <div>
-          <h3 id="modal-title" class="text-base font-bold text-[#181A18]">Detail Deteksi per Menit</h3>
+          <h3 id="modal-title" class="text-base font-bold text-[#181A18]">Detail Interval 15 Menit</h3>
           <p id="modal-subtitle" class="text-xs text-[#636761] tabular-nums mt-0.5">--</p>
         </div>
         <button
@@ -817,7 +837,7 @@
 
       <div class="px-5 py-5 flex items-center justify-between gap-3">
         <div>
-          <p class="text-xs font-medium uppercase tracking-wider text-[#6E726B]">Total Kendaraan / Menit</p>
+          <p class="text-xs font-medium uppercase tracking-wider text-[#6E726B]">Total Kendaraan / 15 Menit</p>
           <p id="modal-total" class="text-4xl font-bold tracking-tight text-[#181A18] tabular-nums mt-1 leading-none">--</p>
         </div>
         <span id="modal-status-badge" class="status-badge status-neutral">--</span>

@@ -1,4 +1,4 @@
-"""Layer akses database SQLite agregasi per menit (siap migrasi MySQL) + seeder."""
+"""Layer akses database SQLite interval 15 menit (selaras Traffic.csv, 4 status & 5 kelas)."""
 
 from __future__ import annotations
 
@@ -9,11 +9,12 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from config import Config, classify_density
+from config import Config, classify_density, get_status_label, normalize_status_key
 
-ALLOWED_STATUSES = {"Lancar", "Padat", "Macet"}
+ALLOWED_STATUSES = {"low", "normal", "heavy", "high"}
 ALLOWED_SOURCES = {"yolo", "simulasi"}
 HARI_ID = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
+DAY_EN = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
 
 REQUIRED_COLUMNS = {
     "id",
@@ -22,6 +23,7 @@ REQUIRED_COLUMNS = {
     "mobil",
     "bus",
     "truk",
+    "ambulance",
     "total",
     "kepadatan",
     "fps",
@@ -47,15 +49,26 @@ def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
 
 
 def init_db(db_path: Path | None = None) -> None:
-    """Buat/migrasi tabel traffic_logs agregasi per menit dan seed data bila kosong."""
+    """Buat/migrasi tabel traffic_logs 4-status & 5-kelas interval 15 menit."""
     conn = get_connection(db_path)
     try:
-        # Cek apakah tabel lama (skema per jam 3-kelas) ada — jika ya, recreate bersih
         existing_cols = {
             row["name"]
             for row in conn.execute("PRAGMA table_info(traffic_logs);").fetchall()
         }
+        # Cek apakah CHECK constraint lama masih menolak status 'low'/'normal'/'heavy'/'high'
+        needs_rebuild = False
         if existing_cols and not REQUIRED_COLUMNS.issubset(existing_cols):
+            needs_rebuild = True
+        elif existing_cols:
+            sql_row = conn.execute(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name='traffic_logs';"
+            ).fetchone()
+            ddl = (sql_row["sql"] or "") if sql_row else ""
+            if "'low'" not in ddl or "'heavy'" not in ddl:
+                needs_rebuild = True
+
+        if needs_rebuild:
             conn.execute("DROP TABLE IF EXISTS traffic_logs;")
             conn.commit()
 
@@ -68,8 +81,9 @@ def init_db(db_path: Path | None = None) -> None:
                 mobil INTEGER NOT NULL CHECK (mobil >= 0),
                 bus INTEGER NOT NULL CHECK (bus >= 0),
                 truk INTEGER NOT NULL CHECK (truk >= 0),
+                ambulance INTEGER NOT NULL DEFAULT 0 CHECK (ambulance >= 0),
                 total INTEGER NOT NULL CHECK (total >= 0),
-                kepadatan TEXT NOT NULL CHECK (kepadatan IN ('Lancar', 'Padat', 'Macet')),
+                kepadatan TEXT NOT NULL CHECK (kepadatan IN ('low', 'normal', 'heavy', 'high')),
                 fps REAL NOT NULL DEFAULT 0.0,
                 avg_confidence REAL NOT NULL DEFAULT 0.0,
                 source TEXT NOT NULL DEFAULT 'simulasi',
@@ -90,79 +104,82 @@ def init_db(db_path: Path | None = None) -> None:
 
         count = conn.execute("SELECT COUNT(*) FROM traffic_logs;").fetchone()[0]
         if count == 0:
-            seed_dummy_data(conn, minutes=Config.SEED_MINUTES)
+            seed_dummy_data(conn, intervals=Config.SEED_INTERVALS_15M)
     finally:
         conn.close()
 
 
-def _minute_base_volume(dt: datetime) -> tuple[float, str]:
-    """Profil volume kendaraan/menit realistis di Simpang Lima — Jl. Asia Afrika."""
+def _interval_15m_base_volume(dt: datetime) -> tuple[float, str]:
+    """Profil volume kendaraan per 15 menit realistis (skala Traffic.csv: ~25-240)."""
     hour = dt.hour
-    minute = dt.minute
     is_weekend = dt.weekday() >= 5
 
     if 0 <= hour <= 4:
-        base, note = 7.5, "Arus dini hari lengang"
+        base, note = 48.0, "Arus dini hari sangat lengang"
     elif 5 <= hour <= 6:
-        base, note = (12.0 if is_weekend else 17.5), "Arus pagi mulai meningkat"
+        base, note = (68.0 if is_weekend else 95.0), "Pergerakan pagi mulai meningkat"
     elif 7 <= hour <= 9:
-        base, note = (19.0 if is_weekend else 31.0), "Puncak pagi menuju pusat kota"
+        base, note = (115.0 if is_weekend else 178.0), "Puncak pagi menuju pusat kota"
     elif 10 <= hour <= 11:
-        base, note = (23.0 if is_weekend else 22.0), "Aktivitas bisnis & perkantoran"
+        base, note = (132.0 if is_weekend else 124.0), "Arus siang ramai lancar"
     elif 12 <= hour <= 13:
-        base, note = (27.0 if is_weekend else 28.5), "Arus ramai jam makan siang"
+        base, note = (158.0 if is_weekend else 166.0), "Aktivitas makan siang padat"
     elif 14 <= hour <= 15:
-        base, note = (25.0 if is_weekend else 24.0), "Arus siang cenderung stabil"
+        base, note = (140.0 if is_weekend else 132.0), "Lalu lintas siang relatif stabil"
     elif 16 <= hour <= 18:
-        base, note = (32.0 if is_weekend else 35.5), "Puncak sore Simpang Lima"
+        base, note = (195.0 if is_weekend else 218.0), "Puncak sore Simpang Lima"
     elif 19 <= hour <= 20:
-        base, note = (29.0 if is_weekend else 24.5), "Arus malam kawasan Asia Afrika"
+        base, note = (172.0 if is_weekend else 138.0), "Arus malam kawasan Asia Afrika"
     elif 21 <= hour <= 22:
-        base, note = (19.0 if is_weekend else 15.0), "Kepadatan malam berangsur turun"
+        base, note = (108.0 if is_weekend else 88.0), "Kepadatan malam mulai menurun"
     else:
-        base, note = 10.5, "Arus akhir malam lancar"
+        base, note = 58.0, "Arus akhir malam sepi"
 
-    # Gelombang siklus lampu merah Simpang Lima (~4-6 menit)
-    signal_wave = 1.0 + 0.14 * math.sin((minute / 14.0) * math.pi * 2)
-    return base * signal_wave, note
+    wave = 1.0 + 0.14 * math.sin((dt.minute / 60.0) * math.pi * 2)
+    return base * wave, note
 
 
-def seed_dummy_data(conn: sqlite3.Connection, minutes: int = 180) -> int:
-    """Isi data dummy realistis per menit (default 181 baris: 3 jam terakhir)."""
+def seed_dummy_data(conn: sqlite3.Connection, intervals: int = 192) -> int:
+    """Isi data dummy realistis interval 15 menit (default 192+ baris / 48 jam terakhir)."""
     rng = random.Random(20261231)
     now = datetime.now().replace(second=0, microsecond=0)
-    total_minutes = max(180, minutes)
-    start_dt = now - timedelta(minutes=total_minutes)
+    # Bulatkan ke bawah ke kelipatan 15 menit terdekat
+    now = now.replace(minute=(now.minute // 15) * 15)
+    total_intervals = max(96, intervals)
+    start_dt = now - timedelta(minutes=15 * total_intervals)
 
     rows: list[tuple[Any, ...]] = []
     current = start_dt
     idx = 0
     while current <= now:
-        base, base_note = _minute_base_volume(current)
-        # Variasi gelombang agar seluruh status Lancar, Padat, dan Macet muncul alami
-        trend_wave = 1.0 + 0.34 * math.sin(idx * 0.085) + 0.16 * math.cos(idx * 0.21)
-        jitter = rng.uniform(0.86, 1.15)
-        total_est = max(4, int(round(base * trend_wave * jitter)))
+        base, base_note = _interval_15m_base_volume(current)
+        # Variasi gelombang halus agar keempat status (low/normal/heavy/high) terwakili
+        trend_wave = 1.0 + 0.25 * math.sin(idx * 0.19) + 0.1 * math.cos(idx * 0.43)
+        jitter = rng.uniform(0.86, 1.14)
+        total_est = max(24, int(round(base * trend_wave * jitter)))
 
-        # Proporsi 4 kelas YOLO khas Kota Bandung
-        motor_ratio = rng.uniform(0.54, 0.64)
-        bus_ratio = rng.uniform(0.03, 0.07)
-        truk_ratio = rng.uniform(0.03, 0.06)
+        # Proporsi 4 kelas utama Traffic.csv (Car, Bike/Motor, Bus, Truck) + Ambulance jarang
+        mobil_ratio = rng.uniform(0.45, 0.56)
+        motor_ratio = rng.uniform(0.24, 0.34)
+        bus_ratio = rng.uniform(0.06, 0.12)
+        ambulance = 1 if rng.random() < 0.06 else 0
 
+        mobil = max(8, int(round(total_est * mobil_ratio)))
         motor = max(2, int(round(total_est * motor_ratio)))
-        bus = max(0, int(round(total_est * bus_ratio)))
-        truk = max(0, int(round(total_est * truk_ratio)))
-        mobil = max(1, total_est - motor - bus - truk)
-        total = motor + mobil + bus + truk
+        bus = max(1, int(round(total_est * bus_ratio)))
+        truk = max(1, total_est - mobil - motor - bus - ambulance)
+        total = motor + mobil + bus + truk + ambulance
 
         kepadatan = classify_density(total)
-        fps = round(rng.uniform(16.4, 28.2) - (2.4 if kepadatan == "Macet" else 0.0), 1)
-        avg_conf = round(rng.uniform(0.68, 0.89), 2)
+        fps = round(rng.uniform(19.5, 25.0) - (2.2 if kepadatan == "high" else 0.0), 1)
+        avg_conf = round(rng.uniform(0.64, 0.86), 2)
 
-        if kepadatan == "Macet":
-            note = "Antrean padat di lengan Simpang Lima"
-        elif kepadatan == "Lancar":
-            note = "Aliran kendaraan terkendali lancar"
+        if ambulance > 0:
+            note = "Terdeteksi 1 Ambulance melintas Simpang Lima"
+        elif kepadatan == "high":
+            note = "Antrean panjang di lengan Simpang Lima"
+        elif kepadatan == "low":
+            note = "Volume rendah, arus sangat lancar"
         else:
             note = base_note
 
@@ -173,6 +190,7 @@ def seed_dummy_data(conn: sqlite3.Connection, minutes: int = 180) -> int:
                 mobil,
                 bus,
                 truk,
+                ambulance,
                 total,
                 kepadatan,
                 fps,
@@ -181,14 +199,14 @@ def seed_dummy_data(conn: sqlite3.Connection, minutes: int = 180) -> int:
                 note,
             )
         )
-        current += timedelta(minutes=1)
+        current += timedelta(minutes=15)
         idx += 1
 
     conn.executemany(
         """
         INSERT OR IGNORE INTO traffic_logs
-            (timestamp, motor, mobil, bus, truk, total, kepadatan, fps, avg_confidence, source, note)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            (timestamp, motor, mobil, bus, truk, ambulance, total, kepadatan, fps, avg_confidence, source, note)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """,
         rows,
     )
@@ -200,21 +218,26 @@ def _format_row(row: sqlite3.Row) -> dict[str, Any]:
     ts_str = row["timestamp"]
     dt = datetime.strptime(ts_str, "%Y-%m-%d %H:%M:%S")
     kepadatan = row["kepadatan"]
+    label = get_status_label(kepadatan)
     return {
         "id": int(row["id"]),
         "timestamp": ts_str,
         "date": dt.strftime("%Y-%m-%d"),
         "time": dt.strftime("%H:%M"),
+        "time_12h": dt.strftime("%I:%M:%S %p"),
         "day_name": HARI_ID[dt.weekday()],
+        "day_of_week_en": DAY_EN[dt.weekday()],
         "label_short": dt.strftime("%H:%M"),
         "label_full": f"{dt.strftime('%d/%m')} {dt.strftime('%H:%M')}",
         "motor": int(row["motor"]),
         "mobil": int(row["mobil"]),
         "bus": int(row["bus"]),
         "truk": int(row["truk"]),
+        "ambulance": int(row["ambulance"]),
         "total": int(row["total"]),
         "kepadatan": kepadatan,
         "status": kepadatan,
+        "status_label": label,
         "fps": round(float(row["fps"]), 1),
         "avg_confidence": round(float(row["avg_confidence"]), 2),
         "source": row["source"],
@@ -223,7 +246,7 @@ def _format_row(row: sqlite3.Row) -> dict[str, Any]:
 
 
 def get_current_traffic(db_path: Path | None = None) -> dict[str, Any]:
-    """Ambil rekaman lalu lintas menit terbaru beserta delta dibanding menit sebelumnya."""
+    """Ambil rekaman interval 15 menit terbaru beserta delta dibanding interval sebelumnya."""
     conn = get_connection(db_path)
     try:
         rows = conn.execute(
@@ -241,16 +264,20 @@ def get_current_traffic(db_path: Path | None = None) -> dict[str, Any]:
                 "timestamp": now_str,
                 "date": now_dt.strftime("%Y-%m-%d"),
                 "time": now_dt.strftime("%H:%M"),
+                "time_12h": now_dt.strftime("%I:%M:%S %p"),
                 "day_name": HARI_ID[now_dt.weekday()],
+                "day_of_week_en": DAY_EN[now_dt.weekday()],
                 "label_short": now_dt.strftime("%H:%M"),
                 "label_full": f"{now_dt.strftime('%d/%m')} {now_dt.strftime('%H:%M')}",
                 "motor": 0,
                 "mobil": 0,
                 "bus": 0,
                 "truk": 0,
+                "ambulance": 0,
                 "total": 0,
-                "kepadatan": "Lancar",
-                "status": "Lancar",
+                "kepadatan": "low",
+                "status": "low",
+                "status_label": "Sepi",
                 "delta_persen": 0.0,
                 "prev_total": 0,
                 "daily_avg": 0,
@@ -304,7 +331,7 @@ def _resolve_sort(sort_param: str | None) -> str:
 
 def get_history_traffic(
     date_str: str | None = None,
-    range_str: str | None = "1h",
+    range_str: str | None = "24h",
     status: str | None = None,
     source: str | None = None,
     sort_by: str | None = "timestamp_desc",
@@ -313,7 +340,7 @@ def get_history_traffic(
     per_page: int | None = None,
     db_path: Path | None = None,
 ) -> dict[str, Any]:
-    """Query data historis per menit untuk grafik, tabel terpaginasi, dan export CSV."""
+    """Query data historis 15 menit untuk grafik, tabel terpaginasi, dan export CSV."""
     conn = get_connection(db_path)
     try:
         where_clauses: list[str] = []
@@ -326,8 +353,14 @@ def get_history_traffic(
             except ValueError:
                 target_date = None
 
-        norm_range = (range_str or "1h").strip().lower()
-        range_minutes_map = {"15m": 14, "1h": 59, "3h": 179}
+        norm_range = (range_str or "24h").strip().lower()
+        range_minutes_map = {
+            "3h": 180 - 15,
+            "12h": 720 - 15,
+            "24h": 1440 - 15,
+            "15m": 15,
+            "1h": 60 - 15,
+        }
 
         if target_date is not None:
             if norm_range in range_minutes_map:
@@ -369,19 +402,18 @@ def get_history_traffic(
                     ]
                 )
 
-        # Normalisasi huruf status (mis. "macet" / "PADAT" -> "Macet" / "Padat")
-        norm_status = status.strip().capitalize() if status and status.strip() else ""
+        # Normalisasi huruf & alias English/Indonesia ("LOW"/"sepi" -> "low", dll.)
+        norm_status = normalize_status_key(status)
         if norm_status in ALLOWED_STATUSES:
             where_clauses.append("kepadatan = ?")
             params.append(norm_status)
 
-        # Filter opsional sumber data ("yolo" | "simulasi")
         norm_source = source.strip().lower() if source and source.strip() else ""
         if norm_source in ALLOWED_SOURCES:
             where_clauses.append("LOWER(source) = ?")
             params.append(norm_source)
 
-        # Escape wildcard (\, %, _) pada LIKE agar pencarian akurat
+        # Escape wildcard (\, %, _) pada LIKE
         if search and search.strip():
             escaped = _escape_like(search.strip().lower())
             q = f"%{escaped}%"
@@ -409,6 +441,7 @@ def get_history_traffic(
                 COALESCE(SUM(mobil), 0) AS sum_mobil,
                 COALESCE(SUM(bus), 0) AS sum_bus,
                 COALESCE(SUM(truk), 0) AS sum_truk,
+                COALESCE(SUM(ambulance), 0) AS sum_ambulance,
                 COALESCE(SUM(total), 0) AS sum_total,
                 COALESCE(AVG(total), 0) AS avg_total,
                 COALESCE(MAX(total), 0) AS max_total,
@@ -450,6 +483,7 @@ def get_history_traffic(
                 "mobil": int(summary_row["sum_mobil"]),
                 "bus": int(summary_row["sum_bus"]),
                 "truk": int(summary_row["sum_truk"]),
+                "ambulance": int(summary_row["sum_ambulance"]),
                 "total": int(summary_row["sum_total"]),
                 "avg_total": round(float(summary_row["avg_total"]), 1),
                 "max_total": int(summary_row["max_total"]),
@@ -482,9 +516,9 @@ def get_history_traffic(
 
 
 def get_recent_records(
-    limit: int = 60, db_path: Path | None = None
+    limit: int = 96, db_path: Path | None = None
 ) -> list[dict[str, Any]]:
-    """Ambil N rekaman menit terakhir secara kronologis (lama -> baru) untuk XGBoost."""
+    """Ambil N rekaman interval 15 menit terakhir secara kronologis (lama -> baru)."""
     conn = get_connection(db_path)
     try:
         rows = conn.execute(

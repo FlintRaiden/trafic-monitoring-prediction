@@ -1,14 +1,13 @@
-"""Adapter deteksi kendaraan real-time YOLO + OpenCV LiveCameraReader (MJPEG).
+"""Adapter deteksi YOLO 5-kelas (`best.pt`) + LiveCameraReader (frame skipping CPU).
 
 Fitur utama:
-- Background thread `LiveCameraReader` dengan `CAP_PROP_BUFFERSIZE = 1` agar
-  selalu menyajikan frame terbaru tanpa menumpuk delay/buffer.
-- Auto-reconnect ringan jika stream ATCS sempat terputus.
-- Lazy-import `ultralytics` agar web tetap ringan berjalan dengan **video live asli
-  SP Lima** walau file model `.pt` belum tersedia (status jujur `LIVE CCTV`).
-- Saat model YOLO tersedia & `overlay=1`, menjalankan deteksi 4 kelas:
-  `motorcycle -> motor`, `car -> mobil`, `bus -> bus`, `truck -> truk`.
-- Encoding MJPEG ringan (maks lebar 960px, JPEG quality ~75, target ~12-15 FPS).
+- Cocokkan 5 kelas sesuai `data.yaml` (case-insensitive):
+  `Ambulance`, `Bus`, `Car`, `Motorcycle`, `Truck`.
+- Menghitung `Ambulance` terpisah untuk indikator/badge darurat di UI.
+- Inferensi YOLO berjalan di background thread khusus pada **frame terbaru saja**
+  (frame skipping) dengan `imgsz=416` sehingga stream MJPEG tidak menumpuk delay.
+- Output MJPEG ringan (maks lebar ~800px, JPEG quality ~68) + `frame_id` dedup.
+- Lazy-import `ultralytics` agar web tetap jalan mulus walau paket belum terpasang.
 """
 
 from __future__ import annotations
@@ -19,28 +18,38 @@ import time
 from pathlib import Path
 from typing import Any, Generator
 
-from config import BASE_DIR, Config
+from config import REPO_ROOT, Config, get_yolo_training_metrics
 
 logger = logging.getLogger(__name__)
 
-# TODO: sesuaikan nama/indeks kelas ini jika model `best.pt` teman memakai label custom.
+# 5 kelas sesuai data.yaml (case-insensitive lookup via .lower())
 YOLO_CLASS_MAP: dict[str, str] = {
+    "ambulance": "ambulance",
+    "bus": "bus",
+    "car": "mobil",
+    "mobil": "mobil",
     "motorcycle": "motor",
     "motorbike": "motor",
     "motor": "motor",
-    "car": "mobil",
-    "mobil": "mobil",
-    "bus": "bus",
     "truck": "truk",
     "truk": "truk",
 }
 
-# Warna bounding box BGR (selaras palet Warm Daylight Civic)
+DISPLAY_CLASS_NAME: dict[str, str] = {
+    "ambulance": "Ambulance",
+    "bus": "Bus",
+    "mobil": "Car",
+    "motor": "Motorcycle",
+    "truk": "Truck",
+}
+
+# Warna bounding box BGR (selaras palet Warm Daylight Civic + darurat merah Ambulance)
 BOX_COLORS_BGR: dict[str, tuple[int, int, int]] = {
-    "motor": (110, 118, 15),   # #0F766E deep teal
-    "mobil": (85, 65, 51),     # #334155 slate
-    "bus": (6, 119, 217),      # #D97706 amber
-    "truk": (18, 45, 124),     # #7C2D12 burnt umber
+    "ambulance": (38, 38, 220),  # #DC2626 emergency crimson
+    "motor": (110, 118, 15),     # #0F766E deep teal
+    "mobil": (85, 65, 51),       # #334155 slate
+    "bus": (6, 119, 217),        # #D97706 amber
+    "truk": (18, 45, 124),       # #7C2D12 burnt umber
 }
 
 _CACHED_YOLO: Any = None
@@ -52,12 +61,12 @@ _YOLO_LOCK = threading.Lock()
 def _resolve_model_path() -> Path:
     p = Path(Config.YOLO_MODEL_PATH)
     if not p.is_absolute():
-        return (BASE_DIR / p).resolve()
+        return (REPO_ROOT / p).resolve()
     return p
 
 
 def _load_yolo_model(force_retry: bool = False) -> Any:
-    """Lazy-load model YOLO (`ultralytics`) sekali bila file `.pt` & paket tersedia."""
+    """Lazy-load model YOLO (`ultralytics`) sekali bila file `best.pt` & paket tersedia."""
     global _CACHED_YOLO, _YOLO_LOAD_ERROR, _YOLO_LOAD_ATTEMPTED
     with _YOLO_LOCK:
         if _CACHED_YOLO is not None:
@@ -86,8 +95,12 @@ def _load_yolo_model(force_retry: bool = False) -> Any:
             return None
 
 
+def _empty_counts() -> dict[str, int]:
+    return {"motor": 0, "mobil": 0, "bus": 0, "truk": 0, "ambulance": 0}
+
+
 def get_yolo_status() -> dict[str, Any]:
-    """Info ketersediaan OpenCV, status YOLO, dan label stream jujur."""
+    """Info ketersediaan OpenCV, status YOLO, kelas 5-item, dan metrik training."""
     model_path = _resolve_model_path()
     has_cv2 = False
     try:
@@ -97,32 +110,52 @@ def get_yolo_status() -> dict[str, Any]:
     except ImportError:
         has_cv2 = False
 
+    has_ultralytics = False
+    try:
+        import importlib.util
+
+        has_ultralytics = importlib.util.find_spec("ultralytics") is not None
+    except Exception:
+        has_ultralytics = False
+
     yolo_loaded = _CACHED_YOLO is not None
     has_source = bool(Config.CAMERA_MJPEG_SOURCE or Config.CAMERA_SOURCE_URL)
     if yolo_loaded:
         stream_label = "YOLO LIVE"
-    elif has_cv2 and has_source:
+    elif has_source:
         stream_label = "LIVE CCTV"
     else:
         stream_label = "SIMULASI"
 
+    # Baca jumlah deteksi terbaru bila shared reader aktif
+    live_counts = _empty_counts()
+    live_fps = 0.0
+    with _READER_LOCK:
+        if _SHARED_READER is not None and _SHARED_READER.is_opened():
+            live_counts = _SHARED_READER.get_latest_counts()
+            live_fps = round(_SHARED_READER.get_yolo_fps(), 1)
+
     return {
         "opencv_available": has_cv2,
+        "ultralytics_available": has_ultralytics,
         "model_file_exists": model_path.is_file(),
-        "model_path": Config.YOLO_MODEL_PATH,
+        "model_path": "runs/detect/train/weights/best.pt",
         "confidence": Config.YOLO_CONFIDENCE,
+        "imgsz": Config.YOLO_IMGSZ,
+        "classes": ["Ambulance", "Bus", "Car", "Motorcycle", "Truck"],
         "loaded": yolo_loaded,
+        "can_enable_box": bool(model_path.is_file() and has_ultralytics and has_cv2),
         "stream_label": stream_label,
+        "live_counts": live_counts,
+        "ambulance_detected": live_counts["ambulance"] > 0,
+        "yolo_fps": live_fps,
+        "training_metrics": get_yolo_training_metrics(),
         "error": _YOLO_LOAD_ERROR,
     }
 
 
 def open_video_capture(source: str) -> tuple[Any | None, Any | None, str | None]:
-    """Buka `cv2.VideoCapture` dengan buffer minimal dan validasi `isOpened()`.
-
-    Selalu dipanggil SEBELUM mengembalikan HTTP streaming Response agar
-    kegagalan membuka sumber menghasilkan HTTP 503 JSON.
-    """
+    """Buka `cv2.VideoCapture` dengan buffer minimal dan validasi `isOpened()`."""
     clean_source = (source or "").strip()
     if not clean_source:
         return None, None, "Sumber video kamera belum dikonfigurasi."
@@ -140,7 +173,6 @@ def open_video_capture(source: str) -> tuple[Any | None, Any | None, str | None]
             if cap is not None:
                 cap.release()
             return None, None, "Sumber stream kamera gagal dibuka atau sedang offline."
-        # Minimalkan delay buffer OpenCV
         try:
             cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
         except Exception:
@@ -156,8 +188,78 @@ def open_video_capture(source: str) -> tuple[Any | None, Any | None, str | None]
         return None, None, "Sumber stream kamera gagal dibuka."
 
 
+def _resize_for_mjpeg(frame: Any, cv2_mod: Any, max_width: int) -> Any:
+    """Perkecil lebar frame agar ringan di CPU & bandwidth."""
+    h, w = frame.shape[:2]
+    if max_width > 0 and w > max_width:
+        scale = max_width / float(w)
+        new_h = max(1, int(round(h * scale)))
+        return cv2_mod.resize(frame, (max_width, new_h), interpolation=cv2_mod.INTER_AREA)
+    return frame
+
+
+def _run_yolo_and_draw(
+    frame: Any, cv2_mod: Any, model: Any, fps: float
+) -> tuple[Any, dict[str, int]]:
+    """Jalankan inferensi YOLO (`imgsz=416`) pada 1 frame & gambar bounding box."""
+    counts = _empty_counts()
+    if model is None:
+        return frame, counts
+
+    results = model.predict(
+        frame,
+        imgsz=Config.YOLO_IMGSZ,
+        conf=Config.YOLO_CONFIDENCE,
+        verbose=False,
+    )
+    for res in results:
+        names = res.names or {}
+        boxes = getattr(res, "boxes", None)
+        if boxes is None:
+            continue
+        for box in boxes:
+            cls_id = int(box.cls[0])
+            raw_name = str(names.get(cls_id, "")).strip().lower()
+            mapped = YOLO_CLASS_MAP.get(raw_name)
+            if not mapped:
+                continue
+            counts[mapped] += 1
+            conf = float(box.conf[0])
+            x1, y1, x2, y2 = (int(v) for v in box.xyxy[0].tolist())
+            color = BOX_COLORS_BGR.get(mapped, (110, 118, 15))
+            thickness = 3 if mapped == "ambulance" else 2
+            cv2_mod.rectangle(frame, (x1, y1), (x2, y2), color, thickness)
+            label = f"{DISPLAY_CLASS_NAME[mapped]} {conf:.2f}"
+            cv2_mod.putText(
+                frame,
+                label,
+                (x1, max(16, y1 - 6)),
+                cv2_mod.FONT_HERSHEY_SIMPLEX,
+                0.48,
+                color,
+                1,
+                cv2_mod.LINE_AA,
+            )
+
+    summary = (
+        f"YOLO {fps:.1f} FPS | M:{counts['motor']} C:{counts['mobil']} "
+        f"B:{counts['bus']} T:{counts['truk']} A:{counts['ambulance']}"
+    )
+    cv2_mod.putText(
+        frame,
+        summary,
+        (10, 22),
+        cv2_mod.FONT_HERSHEY_SIMPLEX,
+        0.48,
+        (246, 245, 241),
+        1,
+        cv2_mod.LINE_AA,
+    )
+    return frame, counts
+
+
 class LiveCameraReader:
-    """Pembaca kamera background thread dengan buffer 1 frame & auto-reconnect."""
+    """Reader background thread (buffer=1) + thread deteksi YOLO frame-skipping."""
 
     def __init__(self, source: str, reconnect_delay: float = 2.0) -> None:
         self.source = (source or "").strip()
@@ -167,10 +269,15 @@ class LiveCameraReader:
         self._lock = threading.Lock()
         self._latest_frame: Any | None = None
         self._frame_id: int = 0
-        self._latest_ts: float = 0.0
+        self._annotated_frame: Any | None = None
+        self._annotated_id: int = 0
+        self._latest_counts: dict[str, int] = _empty_counts()
         self._fps: float = 0.0
+        self._yolo_fps: float = 0.0
         self._running = False
-        self._thread: threading.Thread | None = None
+        self._yolo_enabled = False
+        self._reader_thread: threading.Thread | None = None
+        self._yolo_thread: threading.Thread | None = None
         self._error: str | None = None
         self._opened = False
 
@@ -188,23 +295,39 @@ class LiveCameraReader:
             self._opened = True
             self._error = None
 
-        # Ambil 1 frame awal bila tersedia agar respons pertama langsung berisi gambar
         try:
             ok, first_frame = cap.read()
             if ok and first_frame is not None:
                 with self._lock:
                     self._latest_frame = first_frame
                     self._frame_id += 1
-                    self._latest_ts = time.perf_counter()
         except Exception:
             pass
 
         self._running = True
-        self._thread = threading.Thread(
+        self._reader_thread = threading.Thread(
             target=self._reader_loop, name="LiveCameraReader", daemon=True
         )
-        self._thread.start()
+        self._reader_thread.start()
         return True, None
+
+    def ensure_yolo_worker(self) -> bool:
+        """Aktifkan thread deteksi YOLO frame-skipping jika model tersedia."""
+        model = _load_yolo_model()
+        if model is None:
+            return False
+        with self._lock:
+            if self._yolo_enabled and self._yolo_thread is not None and self._yolo_thread.is_alive():
+                return True
+            self._yolo_enabled = True
+            self._yolo_thread = threading.Thread(
+                target=self._yolo_loop,
+                args=(model,),
+                name="YoloInferenceWorker",
+                daemon=True,
+            )
+            self._yolo_thread.start()
+        return True
 
     def is_opened(self) -> bool:
         with self._lock:
@@ -218,13 +341,23 @@ class LiveCameraReader:
         with self._lock:
             return self._fps
 
+    def get_yolo_fps(self) -> float:
+        with self._lock:
+            return self._yolo_fps
+
+    def get_latest_counts(self) -> dict[str, int]:
+        with self._lock:
+            return dict(self._latest_counts)
+
     def get_latest_frame(self) -> Any | None:
         with self._lock:
             return self._latest_frame.copy() if self._latest_frame is not None else None
 
-    def get_latest_frame_with_id(self) -> tuple[Any | None, int]:
+    def get_latest_frame_with_id(self, prefer_annotated: bool = False) -> tuple[Any | None, int]:
         """Kembalikan (frame_copy, frame_id) agar encoder MJPEG tidak mengirim duplikat."""
         with self._lock:
+            if prefer_annotated and self._annotated_frame is not None:
+                return self._annotated_frame.copy(), self._annotated_id
             if self._latest_frame is None:
                 return None, self._frame_id
             return self._latest_frame.copy(), self._frame_id
@@ -250,14 +383,11 @@ class LiveCameraReader:
             if not ok or frame is None:
                 consecutive_failures += 1
                 if consecutive_failures >= 15:
-                    logger.warning(
-                        "Stream CCTV terputus (%d gagal baca); mencoba reconnect...",
-                        consecutive_failures,
-                    )
+                    logger.warning("Stream CCTV terputus; mencoba reconnect...")
                     consecutive_failures = 0
                     self._attempt_reconnect()
                 else:
-                    time.sleep(0.1)
+                    time.sleep(0.08)
                 continue
 
             consecutive_failures = 0
@@ -269,10 +399,48 @@ class LiveCameraReader:
             with self._lock:
                 self._latest_frame = frame
                 self._frame_id += 1
-                self._latest_ts = now_ts
                 self._fps = (
                     0.85 * self._fps + 0.15 * inst_fps if self._fps > 0 else inst_fps
                 )
+
+    def _yolo_loop(self, model: Any) -> None:
+        """Inferensi YOLO pada frame terbaru saja (frame skipping agar nol antrean lag)."""
+        last_processed_id = -1
+        last_ts = time.perf_counter()
+
+        while self._running and self._yolo_enabled:
+            with self._lock:
+                frame = self._latest_frame.copy() if self._latest_frame is not None else None
+                fid = self._frame_id
+                cv2_mod = self._cv2
+
+            if frame is None or cv2_mod is None or fid == last_processed_id:
+                time.sleep(0.025)
+                continue
+
+            last_processed_id = fid
+            try:
+                resized = _resize_for_mjpeg(frame, cv2_mod, Config.MJPEG_MAX_WIDTH)
+                annotated, counts = _run_yolo_and_draw(
+                    resized, cv2_mod, model, self.get_yolo_fps()
+                )
+                now_ts = time.perf_counter()
+                dt = now_ts - last_ts
+                last_ts = now_ts
+                inst_fps = (1.0 / dt) if dt > 0 else 0.0
+
+                with self._lock:
+                    self._annotated_frame = annotated
+                    self._annotated_id += 1
+                    self._latest_counts = counts
+                    self._yolo_fps = (
+                        0.8 * self._yolo_fps + 0.2 * inst_fps
+                        if self._yolo_fps > 0
+                        else inst_fps
+                    )
+            except Exception:
+                logger.exception("Error inferensi frame YOLO; lanjut ke frame berikutnya.")
+                time.sleep(0.1)
 
     def _attempt_reconnect(self) -> bool:
         if not self._running:
@@ -305,79 +473,23 @@ class LiveCameraReader:
                 logger.exception("Gagal me-release cv2.VideoCapture.")
 
     def release(self) -> None:
-        """Hentikan background thread dan release resource OpenCV."""
+        """Hentikan seluruh thread dan release resource OpenCV."""
         self._running = False
-        thread = self._thread
-        self._thread = None
+        self._yolo_enabled = False
+        r_thread = self._reader_thread
+        y_thread = self._yolo_thread
+        self._reader_thread = None
+        self._yolo_thread = None
         self._release_cap_only()
         with self._lock:
             self._opened = False
             self._latest_frame = None
-        if thread is not None and thread.is_alive():
-            thread.join(timeout=1.5)
+            self._annotated_frame = None
+        for t in (r_thread, y_thread):
+            if t is not None and t.is_alive():
+                t.join(timeout=1.5)
 
 
-def _resize_for_mjpeg(frame: Any, cv2_mod: Any, max_width: int) -> Any:
-    """Perkecil lebar frame agar ringan di CPU & bandwidth."""
-    h, w = frame.shape[:2]
-    if max_width > 0 and w > max_width:
-        scale = max_width / float(w)
-        new_h = max(1, int(round(h * scale)))
-        return cv2_mod.resize(frame, (max_width, new_h), interpolation=cv2_mod.INTER_AREA)
-    return frame
-
-
-def _annotate_frame(frame: Any, cv2_mod: Any, model: Any, fps: float) -> Any:
-    """Jalankan inferensi YOLO pada frame dan gambar bounding box bila aktif."""
-    if model is None:
-        return frame
-
-    # TODO: tambahkan ROI polygon / tracking / line counter Simpang Lima dari teman di sini.
-    results = model.predict(frame, conf=Config.YOLO_CONFIDENCE, verbose=False)
-    counts = {"motor": 0, "mobil": 0, "bus": 0, "truk": 0}
-    for res in results:
-        names = res.names or {}
-        boxes = getattr(res, "boxes", None)
-        if boxes is None:
-            continue
-        for box in boxes:
-            cls_id = int(box.cls[0])
-            raw_name = str(names.get(cls_id, "")).lower()
-            mapped = YOLO_CLASS_MAP.get(raw_name)
-            if not mapped:
-                continue
-            counts[mapped] += 1
-            conf = float(box.conf[0])
-            x1, y1, x2, y2 = (int(v) for v in box.xyxy[0].tolist())
-            color = BOX_COLORS_BGR.get(mapped, (110, 118, 15))
-            cv2_mod.rectangle(frame, (x1, y1), (x2, y2), color, 2)
-            label = f"{mapped} {conf:.2f}"
-            cv2_mod.putText(
-                frame,
-                label,
-                (x1, max(16, y1 - 6)),
-                cv2_mod.FONT_HERSHEY_SIMPLEX,
-                0.5,
-                color,
-                1,
-                cv2_mod.LINE_AA,
-            )
-
-    summary_text = f"YOLO {fps:.1f} FPS | M:{counts['motor']} C:{counts['mobil']} B:{counts['bus']} T:{counts['truk']}"
-    cv2_mod.putText(
-        frame,
-        summary_text,
-        (12, 26),
-        cv2_mod.FONT_HERSHEY_SIMPLEX,
-        0.55,
-        (241, 245, 246),
-        2,
-        cv2_mod.LINE_AA,
-    )
-    return frame
-
-
-# Shared reader manager per source URL agar tidak membuka banyak koneksi ATCS
 _READER_LOCK = threading.Lock()
 _SHARED_READER: LiveCameraReader | None = None
 _SHARED_SOURCE: str = ""
@@ -385,10 +497,7 @@ _SHARED_REFCOUNT: int = 0
 
 
 def acquire_camera_reader(source: str) -> tuple[LiveCameraReader | None, str | None]:
-    """Dapatkan `LiveCameraReader` yang sudah terbuka SEBELUM HTTP streaming.
-
-    Jika gagal dibuka, mengembalikan `(None, err_msg)` dan memastikan resource di-release.
-    """
+    """Dapatkan `LiveCameraReader` yang sudah terbuka SEBELUM HTTP streaming."""
     global _SHARED_READER, _SHARED_SOURCE, _SHARED_REFCOUNT
     clean_src = (source or "").strip()
     if not clean_src:
@@ -403,7 +512,6 @@ def acquire_camera_reader(source: str) -> tuple[LiveCameraReader | None, str | N
             _SHARED_REFCOUNT += 1
             return _SHARED_READER, None
 
-        # Jika sumber berubah atau mati, release reader lama
         if _SHARED_READER is not None:
             try:
                 _SHARED_READER.release()
@@ -448,10 +556,10 @@ def release_camera_reader(reader: LiveCameraReader) -> None:
 def generate_mjpeg_from_reader(
     reader: LiveCameraReader, overlay: bool = True
 ) -> Generator[bytes, None, None]:
-    """Generator MJPEG ringan dari `LiveCameraReader` yang sudah terbuka."""
+    """Generator MJPEG ringan dari `LiveCameraReader` (YOLO berjalan terpisah)."""
     import cv2  # type: ignore
 
-    model = _load_yolo_model() if overlay else None
+    use_yolo = reader.ensure_yolo_worker() if overlay else False
     max_width = Config.MJPEG_MAX_WIDTH
     jpeg_quality = max(40, min(95, Config.MJPEG_JPEG_QUALITY))
     target_fps = max(5, min(25, Config.MJPEG_TARGET_FPS))
@@ -462,16 +570,15 @@ def generate_mjpeg_from_reader(
         last_sent_id = -1
         while reader.is_opened():
             loop_start = time.perf_counter()
-            frame, frame_id = reader.get_latest_frame_with_id()
-            # Lewati frame duplikat agar tidak memboroskan CPU & bandwidth
+            frame, frame_id = reader.get_latest_frame_with_id(prefer_annotated=use_yolo)
             if frame is None or frame_id == last_sent_id:
                 time.sleep(0.025)
                 continue
             last_sent_id = frame_id
 
-            frame = _resize_for_mjpeg(frame, cv2, max_width)
-            if overlay and model is not None:
-                frame = _annotate_frame(frame, cv2, model, reader.get_fps())
+            # Frame annotated sudah di-resize oleh worker YOLO
+            if not use_yolo:
+                frame = _resize_for_mjpeg(frame, cv2, max_width)
 
             ok_enc, buf = cv2.imencode(".jpg", frame, encode_params)
             if ok_enc:
@@ -488,53 +595,3 @@ def generate_mjpeg_from_reader(
                 time.sleep(sleep_for)
     finally:
         release_camera_reader(reader)
-
-
-def generate_mjpeg_stream(
-    cap: Any, cv2_mod: Any, overlay: bool = True
-) -> Generator[bytes, None, None]:
-    """Generator MJPEG langsung dari `cv2.VideoCapture` (kompatibilitas helper)."""
-    model = _load_yolo_model() if overlay else None
-    max_width = Config.MJPEG_MAX_WIDTH
-    jpeg_quality = max(40, min(95, Config.MJPEG_JPEG_QUALITY))
-    target_fps = max(5, min(25, Config.MJPEG_TARGET_FPS))
-    min_interval = 1.0 / float(target_fps)
-    encode_params = [int(cv2_mod.IMWRITE_JPEG_QUALITY), jpeg_quality]
-    last_ts = time.perf_counter()
-    fps = 0.0
-
-    try:
-        while cap.isOpened():
-            loop_start = time.perf_counter()
-            ok, frame = cap.read()
-            if not ok:
-                break
-
-            now_ts = time.perf_counter()
-            dt = now_ts - last_ts
-            if dt > 0:
-                fps = 0.85 * fps + 0.15 * (1.0 / dt) if fps > 0 else (1.0 / dt)
-            last_ts = now_ts
-
-            frame = _resize_for_mjpeg(frame, cv2_mod, max_width)
-            if overlay and model is not None:
-                frame = _annotate_frame(frame, cv2_mod, model, fps)
-
-            ok_enc, buf = cv2_mod.imencode(".jpg", frame, encode_params)
-            if ok_enc:
-                yield (
-                    b"--frame\r\n"
-                    b"Content-Type: image/jpeg\r\n\r\n"
-                    + buf.tobytes()
-                    + b"\r\n"
-                )
-
-            elapsed = time.perf_counter() - loop_start
-            sleep_for = min_interval - elapsed
-            if sleep_for > 0:
-                time.sleep(sleep_for)
-    finally:
-        try:
-            cap.release()
-        except Exception:
-            logger.exception("Gagal me-release cv2.VideoCapture.")
