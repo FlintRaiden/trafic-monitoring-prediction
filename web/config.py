@@ -170,8 +170,8 @@ class Config:
         "YOLO_RESULTS_CSV_PATH",
         str(REPO_ROOT / "runs" / "detect" / "train" / "results.csv"),
     )
-    YOLO_CONFIDENCE: float = float(os.getenv("YOLO_CONFIDENCE", "0.35"))
-    YOLO_IMGSZ: int = int(os.getenv("YOLO_IMGSZ", "416"))
+    YOLO_CONFIDENCE: float = float(os.getenv("YOLO_CONFIDENCE", "0.20"))
+    YOLO_IMGSZ: int = int(os.getenv("YOLO_IMGSZ", "640"))
 
     # Model XGBoost terlatih (xgb_lalin.joblib di root repo)
     XGB_MODEL_PATH: str = os.getenv(
