@@ -18,9 +18,9 @@ from config import Config, get_public_camera_config
 from database import get_current_traffic, get_history_traffic, get_stats, init_db
 from services.model_service import predict_traffic
 from services.yolo_service import (
-    generate_mjpeg_stream,
+    acquire_camera_reader,
+    generate_mjpeg_from_reader,
     get_yolo_status,
-    open_video_capture,
 )
 
 
@@ -37,9 +37,11 @@ def create_app() -> Flask:
 
     @app.route("/")
     def index():
+        cfg = get_public_camera_config()
+        cfg["yolo_status"] = get_yolo_status()
         return render_template(
             "dashboard.html",
-            camera_config=get_public_camera_config(),
+            camera_config=cfg,
             refresh_interval=Config.REFRESH_INTERVAL_SEC,
         )
 
@@ -56,7 +58,9 @@ def create_app() -> Flask:
 
     @app.route("/api/config")
     def api_config():
-        return jsonify(get_public_camera_config())
+        cfg = get_public_camera_config()
+        cfg["yolo_status"] = get_yolo_status()
+        return jsonify(cfg)
 
     @app.route("/api/traffic/current")
     def api_traffic_current():
@@ -193,22 +197,21 @@ def create_app() -> Flask:
 
     @app.route("/video_feed")
     def video_feed():
-        """Endpoint MJPEG real-time (`?overlay=1|0`) untuk OpenCV + YOLO.
+        """Endpoint MJPEG real-time (`?overlay=1|0`) via LiveCameraReader (OpenCV + YOLO).
 
-        Pembukaan `cv2.VideoCapture` dan pengecekan `isOpened()` dilakukan
-        SEBELUM mengembalikan Response streaming agar kegagalan sumber selalu
-        menghasilkan HTTP 503 JSON (bukan HTTP 200 kosong).
+        Pengecekan `is_opened()` dilakukan SEBELUM mengembalikan Response streaming
+        agar kegagalan sumber selalu menghasilkan HTTP 503 JSON (bukan HTTP 200 kosong).
         """
         overlay_param = request.args.get("overlay", "1").strip().lower()
         overlay = overlay_param not in {"0", "false", "no", "off"}
 
         source = Config.CAMERA_MJPEG_SOURCE or Config.CAMERA_SOURCE_URL
-        cap, cv2_mod, err_msg = open_video_capture(source)
-        if cap is None or cv2_mod is None:
+        reader, err_msg = acquire_camera_reader(source)
+        if reader is None or not reader.is_opened():
             return jsonify({"error": err_msg or "Stream kamera tidak tersedia."}), 503
 
         return Response(
-            generate_mjpeg_stream(cap, cv2_mod, overlay=overlay),
+            generate_mjpeg_from_reader(reader, overlay=overlay),
             mimetype="multipart/x-mixed-replace; boundary=frame",
             headers={"Cache-Control": "no-store"},
         )

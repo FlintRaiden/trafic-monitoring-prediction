@@ -179,6 +179,17 @@ class TestGraphifyBugfixes(unittest.TestCase):
             self.assertTrue(bool(err))
             fake_cap.release.assert_called_once()
 
+        # Uji LiveCameraReader saat gagal dibuka & get_yolo_status label jujur
+        reader = yolo_service.LiveCameraReader("rtsp://offline/cam")
+        with patch.dict(sys.modules, {"cv2": fake_cv2}):
+            ok, err = reader.open()
+            self.assertFalse(ok)
+            self.assertFalse(reader.is_opened())
+            self.assertTrue(bool(err))
+        with patch.object(yolo_service, "_CACHED_YOLO", None):
+            st = yolo_service.get_yolo_status()
+            self.assertNotEqual(st["stream_label"], "YOLO LIVE")
+
     def test_06_api_errors_do_not_leak_raw_exception_text(self) -> None:
         """#11 [P2]: Error API harus mengembalikan pesan generik aman (tanpa {exc} mentah)."""
         secret_msg = "SUPER_SECRET_INTERNAL_SQL_STACK_TRACE_XYZ"

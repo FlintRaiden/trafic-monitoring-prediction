@@ -106,20 +106,29 @@ class Config:
     PREDICTION_HORIZONS: list[int] = [5, 10, 15]
     SEED_MINUTES: int = int(os.getenv("SEED_MINUTES", "180"))
 
-    # Stream & ATCS Bandung
-    # STREAM_MODE: "auto" | "hls" | "youtube" | "mjpeg" | "fallback"
+    # Stream & ATCS Bandung (Simpang Lima — Jl. Asia Afrika)
+    # STREAM_MODE: "auto" | "mjpeg_yolo" | "mjpeg" | "hls" | "youtube" | "simulasi" | "fallback"
     STREAM_MODE: str = os.getenv(
         "STREAM_MODE", os.getenv("CAMERA_MODE", "auto")
     ).lower()
     CAMERA_MODE: str = STREAM_MODE
 
-    # Sumber utama (siap diisi URL .m3u8 dari atcs-dishub.bandung.go.id)
+    # Live CCTV ATCS Dishub Kota Bandung (telah diuji OpenCV: BUKA True, FRAME True)
     CAMERA_SOURCE_URL: str = os.getenv(
-        "CAMERA_SOURCE_URL", os.getenv("CAMERA_HLS_URL", "")
+        "CAMERA_SOURCE_URL",
+        "https://atcs-dishub.bandung.go.id:1990/SimpangLima/video1_stream.m3u8",
     )
-    CAMERA_HLS_URL: str = os.getenv("CAMERA_HLS_URL", CAMERA_SOURCE_URL)
+    CAMERA_HLS_URL: str = os.getenv(
+        "CAMERA_HLS_URL",
+        "https://atcs-dishub.bandung.go.id:1990/SimpangLima/index.m3u8",
+    )
     CAMERA_YOUTUBE_URL: str = os.getenv("CAMERA_YOUTUBE_URL", "")
     CAMERA_MJPEG_SOURCE: str = os.getenv("CAMERA_MJPEG_SOURCE", "")
+
+    # Pengaturan ringan encoding MJPEG
+    MJPEG_MAX_WIDTH: int = int(os.getenv("MJPEG_MAX_WIDTH", "960"))
+    MJPEG_JPEG_QUALITY: int = int(os.getenv("MJPEG_JPEG_QUALITY", "75"))
+    MJPEG_TARGET_FPS: int = int(os.getenv("MJPEG_TARGET_FPS", "14"))
 
     # Rekaman lokal cadangan (relatif terhadap static/)
     FALLBACK_VIDEO_REL: str = "videos/asia_afrika_sample.mp4"
@@ -191,22 +200,26 @@ def get_public_camera_config() -> dict:
     active_url = ""
     effective_mode = mode
 
-    if mode == "hls":
+    if mode in {"mjpeg", "mjpeg_yolo"}:
+        active_url = "/video_feed" if has_mjpeg_source else ""
+        effective_mode = "mjpeg" if active_url else "fallback"
+    elif mode == "hls":
         active_url = safe_hls_url
+        effective_mode = "hls" if active_url else "fallback"
     elif mode == "youtube":
         active_url = safe_youtube_url
-    elif mode == "mjpeg":
-        active_url = "/video_feed" if has_mjpeg_source else ""
+        effective_mode = "youtube" if active_url else "fallback"
     elif mode == "auto":
-        if safe_hls_url:
+        # Prioritaskan backend OpenCV /video_feed agar bebas masalah CORS di browser
+        if has_mjpeg_source:
+            active_url = "/video_feed"
+            effective_mode = "mjpeg"
+        elif safe_hls_url:
             active_url = safe_hls_url
             effective_mode = "hls"
         elif safe_youtube_url:
             active_url = safe_youtube_url
             effective_mode = "youtube"
-        elif Config.CAMERA_MJPEG_SOURCE:
-            active_url = "/video_feed"
-            effective_mode = "mjpeg"
         else:
             effective_mode = "fallback"
     else:

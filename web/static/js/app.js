@@ -322,7 +322,13 @@
     const mjpeg = $('#cctv-mjpeg');
     if (state.cameraMode !== 'live' || CAMERA_CFG.mode !== 'mjpeg' || !mjpeg) return;
     const ov = state.showOverlay ? '1' : '0';
+    const yoloReady = Boolean(CAMERA_CFG.yolo_status && CAMERA_CFG.yolo_status.loaded);
+    const badgeLabel = yoloReady && state.showOverlay ? 'YOLO LIVE' : 'LIVE CCTV';
+    const desc = yoloReady && state.showOverlay
+      ? 'Live ATCS SP Lima + Deteksi YOLO'
+      : 'Live CCTV ATCS SP Lima';
     mjpeg.src = `${CAMERA_CFG.mjpeg_url}?overlay=${ov}&t=${Date.now()}`;
+    setCameraBadge(badgeLabel, 'live', desc, true);
   }
 
   function activateCameraMode(mode, { userInitiated = false } = {}) {
@@ -390,10 +396,15 @@
     if (cfgMode === 'mjpeg' && CAMERA_CFG.mjpeg_url) {
       mjpeg.classList.remove('hidden');
       const ov = state.showOverlay ? '1' : '0';
+      const yoloReady = Boolean(CAMERA_CFG.yolo_status && CAMERA_CFG.yolo_status.loaded);
+      const badgeLabel = yoloReady && state.showOverlay ? 'YOLO LIVE' : 'LIVE CCTV';
+      const desc = yoloReady && state.showOverlay
+        ? 'Live ATCS SP Lima + Deteksi YOLO'
+        : 'Live CCTV ATCS SP Lima';
       mjpeg.src = `${CAMERA_CFG.mjpeg_url}?overlay=${ov}&t=${Date.now()}`;
-      setCameraBadge('Live', 'live', 'Live MJPEG + YOLO', true);
+      setCameraBadge(badgeLabel, 'live', desc, true);
       mjpeg.onerror = () => {
-        showToast('Stream kamera gagal dibuka, beralih ke Simulasi.', 'warning');
+        showToast('Stream CCTV sedang tidak tersedia, beralih ke Simulasi.', 'warning');
         startSimulationOrBackup({ preferMp4: true });
       };
       return;
