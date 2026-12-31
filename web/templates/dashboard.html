@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="id" class="dark">
+<html lang="id">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="theme-color" content="#0b1220" />
+  <meta name="theme-color" content="#F6F5F1" />
   <title>Traffic Monitor — Jl. Asia Afrika, Bandung</title>
 
   <!-- Google Fonts: Plus Jakarta Sans -->
@@ -21,11 +21,14 @@
       theme: {
         extend: {
           colors: {
-            navy: '#0b1220',
-            surface: '#111c2f',
-            surfaceAlt: '#16233a',
-            borderDark: '#1e293b',
-            skyAccent: '#38bdf8',
+            alabaster: '#F6F5F1',
+            charcoal: '#181A18',
+            muted: '#636761',
+            label: '#8B8F87',
+            borderWarm: '#E4E2DA',
+            divider: '#ECEAE3',
+            tealBrand: '#0F766E',
+            tealHover: '#115E59',
           },
           fontFamily: {
             sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
@@ -35,66 +38,56 @@
     };
   </script>
 
-  <!-- Custom flat dark navy styles & GPU animations -->
+  <!-- Custom Warm Daylight Civic CSS -->
   <link rel="stylesheet" href="{{ url_for('static', filename='css/custom.css') }}" />
 
   <!-- Chart.js & hls.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" defer></script>
 </head>
-<body class="bg-[#0b1220] text-[#f8fafc] min-h-screen antialiased">
+<body class="bg-[#F6F5F1] text-[#181A18] min-h-screen antialiased">
 
   <!-- ======================================================================
-       Sticky Header / Topbar (Solid Navy, slim, clear visual hierarchy)
+       Sticky Header (Clean solid warm alabaster, thin bottom border)
        ====================================================================== -->
-  <header class="sticky top-0 z-40 bg-[#0b1220] border-b border-[#1e293b]">
-    <div class="max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8">
-      <div class="flex flex-wrap items-center justify-between gap-2.5 py-2.5 sm:py-3">
-        <!-- Brand & Title -->
+  <header class="sticky top-0 z-40 bg-[#F6F5F1] border-b border-[#E4E2DA]">
+    <div class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
+      <div class="flex flex-wrap items-center justify-between gap-3 py-3">
+        <!-- Editorial Title -->
         <div class="flex items-center gap-3 min-w-0">
-          <div class="w-9 h-9 rounded-xl bg-[#111c2f] border border-[#1e293b] flex items-center justify-center shrink-0 text-[#38bdf8]">
-            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <path d="M12 2L4 7v10l8 5 8-5V7l-8-5z" opacity="0.25" fill="currentColor"></path>
-              <path d="M12 2L4 7v10l8 5 8-5V7l-8-5z"></path>
-              <circle cx="12" cy="12" r="3"></circle>
+          <div class="w-9 h-9 rounded-lg bg-[#0F766E] flex items-center justify-center shrink-0 text-white" aria-hidden="true">
+            <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M4 19L10 5"></path>
+              <path d="M20 19L14 5"></path>
+              <path d="M12 7v2"></path>
+              <path d="M12 13v2"></path>
             </svg>
           </div>
           <div class="min-w-0">
-            <div class="flex items-center gap-2 flex-wrap">
-              <h1 class="text-sm sm:text-base lg:text-lg font-bold tracking-tight text-[#f8fafc] truncate">
-                Traffic Monitor <span class="text-[#94a3b8] font-medium hidden sm:inline">— Jl. Asia Afrika</span>
-              </h1>
-              <!-- Live / Fallback Camera Status Badge -->
-              <span id="header-cam-badge" class="status-badge bg-[#111c2f] border-[#2d3f5a] text-[#94a3b8]">
-                <span class="live-dot bg-[#f59e0b] text-[#f59e0b]" id="header-cam-dot"></span>
-                <span id="header-cam-badge-text">CADANGAN</span>
-              </span>
-            </div>
-            <p class="text-[11px] sm:text-xs text-[#94a3b8] truncate">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-[#181A18] truncate leading-tight">
+              Traffic Monitor <span class="text-[#636761] font-medium hidden sm:inline">— Jl. Asia Afrika</span>
+            </h1>
+            <p class="text-xs text-[#636761] truncate leading-tight mt-0.5">
               <span class="sm:hidden">Jl. Asia Afrika, Bandung · </span>
-              Update: <span id="last-updated-text" class="tabular-nums text-[#f8fafc] font-medium">--:--:--</span>
+              Diperbarui <span id="last-updated-text" class="tabular-nums font-medium text-[#181A18]">--:--:--</span>
             </p>
           </div>
         </div>
 
-        <!-- Right Controls: Date Picker, Auto-refresh & Manual Refresh -->
+        <!-- Flat Aligned Controls -->
         <div class="flex items-center gap-2 ml-auto">
-          <!-- Date Picker -->
-          <div class="relative flex items-center">
-            <label for="date-picker" class="sr-only">Pilih tanggal data historis</label>
-            <input
-              id="date-picker"
-              type="date"
-              class="touch-target h-9 sm:h-9 px-2.5 sm:px-3 rounded-lg bg-[#111c2f] border border-[#1e293b] hover:border-[#334866] text-xs sm:text-sm text-[#f8fafc] tabular-nums transition-colors cursor-pointer max-w-[140px] sm:max-w-none"
-              aria-label="Filter tanggal"
-            />
-          </div>
+          <label for="date-picker" class="sr-only">Pilih tanggal data historis</label>
+          <input
+            id="date-picker"
+            type="date"
+            class="touch-target h-9 px-2.5 sm:px-3 rounded-lg bg-white border border-[#E4E2DA] hover:border-[#D3D0C6] text-xs sm:text-sm text-[#181A18] tabular-nums transition-colors cursor-pointer max-w-[140px] sm:max-w-none"
+            aria-label="Filter tanggal"
+          />
 
-          <!-- Pause / Resume Auto-refresh -->
           <button
             id="btn-toggle-auto"
             type="button"
-            class="touch-target h-9 px-2.5 sm:px-3 rounded-lg bg-[#111c2f] border border-[#1e293b] hover:border-[#334866] active:scale-[0.98] text-xs font-medium text-[#94a3b8] hover:text-[#f8fafc] flex items-center gap-1.5 transition-all"
+            class="touch-target h-9 px-2.5 sm:px-3 rounded-lg bg-white border border-[#E4E2DA] hover:border-[#D3D0C6] text-xs font-medium text-[#636761] hover:text-[#181A18] flex items-center gap-1.5 transition-colors"
             aria-label="Jeda atau lanjutkan auto-refresh 30 detik"
             title="Jeda / Lanjutkan auto-refresh"
           >
@@ -105,14 +98,13 @@
             <svg id="icon-auto-play" class="w-3.5 h-3.5 shrink-0 hidden" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M8 5v14l11-7z"></path>
             </svg>
-            <span id="countdown-label" class="tabular-nums text-[#38bdf8] font-semibold">30s</span>
+            <span id="countdown-label" class="tabular-nums font-semibold text-[#0F766E]">30s</span>
           </button>
 
-          <!-- Manual Refresh Button -->
           <button
             id="btn-refresh"
             type="button"
-            class="touch-target h-9 px-3 rounded-lg bg-[#38bdf8]/15 hover:bg-[#38bdf8]/25 active:scale-[0.97] border border-[#38bdf8]/35 text-[#38bdf8] text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-all"
+            class="touch-target h-9 px-3.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-colors"
             aria-label="Muat ulang data sekarang"
           >
             <svg id="icon-refresh" class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -127,32 +119,32 @@
   </header>
 
   <!-- ======================================================================
-       Non-blocking Error Banner (Hidden by default)
+       Non-blocking Error Banner
        ====================================================================== -->
-  <div id="error-banner" class="hidden max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 pt-3" role="alert">
-    <div class="rounded-xl bg-[#ef4444]/10 border border-[#ef4444]/35 px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+  <div id="error-banner" class="hidden max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-4" role="alert">
+    <div class="rounded-xl bg-[#FEE2E2] border border-[#FCA5A5] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2.5 min-w-0">
-        <svg class="w-5 h-5 text-[#f87171] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg class="w-4 h-4 text-[#DC2626] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="10"></circle>
           <line x1="12" y1="8" x2="12" y2="12"></line>
           <line x1="12" y1="16" x2="12.01" y2="16"></line>
         </svg>
-        <p id="error-banner-text" class="text-xs sm:text-sm text-[#fecaca]">
-          Gagal terhubung ke API lalu lintas. Menampilkan data terakhir yang tersimpan.
+        <p id="error-banner-text" class="text-xs sm:text-sm text-[#991B1B]">
+          Gagal terhubung ke server. Menampilkan data terakhir yang tersimpan.
         </p>
       </div>
       <div class="flex items-center gap-2">
         <button
           id="btn-retry-api"
           type="button"
-          class="px-3 py-1.5 rounded-lg bg-[#ef4444]/20 hover:bg-[#ef4444]/30 border border-[#ef4444]/40 text-xs font-semibold text-[#fecaca] transition-colors"
+          class="px-3 py-1.5 rounded-lg bg-white border border-[#FCA5A5] hover:bg-[#FEF2F2] text-xs font-semibold text-[#B91C1C] transition-colors"
         >
           Coba Lagi
         </button>
         <button
           id="btn-dismiss-error"
           type="button"
-          class="p-1.5 rounded-lg text-[#fca5a5] hover:bg-[#ef4444]/15 transition-colors"
+          class="p-1.5 rounded-lg text-[#B91C1C] hover:bg-[#FECACA] transition-colors"
           aria-label="Tutup pesan error"
         >
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -165,39 +157,35 @@
   </div>
 
   <!-- ======================================================================
-       Main Dashboard Content (12-Column Responsive Grid)
+       Main Dashboard Content (Editorial 12-Col Grid)
        ====================================================================== -->
-  <main class="main-container max-w-[1440px] mx-auto px-3 sm:px-6 lg:px-8 py-4 sm:py-6 space-y-5 sm:space-y-6">
+  <main class="main-container max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 sm:space-y-6">
 
-    <!-- ROW 1: Live CCTV (8 cols) + KPI & Prediksi Cepat (4 cols) -->
-    <section id="section-live" class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-start">
+    <!-- ROW 1: Live Feed (8 cols) + Ringkasan & Prediksi (4 cols) -->
+    <section id="section-live" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
 
-      <!-- Live CCTV Player Card -->
+      <!-- Camera Feed Card -->
       <div class="lg:col-span-8 tm-card overflow-hidden reveal reveal-d1">
-        <!-- Card Header -->
-        <div class="px-4 py-3 border-b border-[#1e293b] flex flex-wrap items-center justify-between gap-2">
-          <div class="flex items-center gap-2.5 min-w-0">
-            <span class="w-2 h-2 rounded-full bg-[#38bdf8] shrink-0"></span>
-            <div class="min-w-0">
-              <h2 class="text-sm sm:text-[15px] font-semibold text-[#f8fafc] truncate">
-                Live CCTV — {{ camera_config.camera_info.name }}
-              </h2>
-              <p class="text-[11px] text-[#94a3b8] truncate">
-                {{ camera_config.camera_info.id }} · {{ camera_config.camera_info.direction }}
-              </p>
-            </div>
+        <!-- Card Header (Clean single source badge) -->
+        <div class="px-4 sm:px-5 py-3.5 border-b border-[#ECEAE3] flex items-center justify-between gap-3">
+          <div class="min-w-0">
+            <h2 class="text-sm sm:text-[15px] font-semibold text-[#181A18] truncate">
+              {{ camera_config.camera_info.name }}
+            </h2>
+            <p class="text-xs text-[#636761] truncate mt-0.5">
+              {{ camera_config.camera_info.id }} · {{ camera_config.camera_info.direction }}
+            </p>
           </div>
-
-          <!-- Stream Status Pill -->
-          <span id="stream-mode-badge" class="status-badge bg-[#0b1220] border-[#2d3f5a] text-[#cbd5e1]">
-            <span id="stream-mode-dot" class="w-2 h-2 rounded-full bg-[#f59e0b]"></span>
-            <span id="stream-mode-label">Menghubungkan...</span>
+          <!-- Single unambiguous source status badge -->
+          <span id="stream-mode-badge" class="status-badge status-neutral shrink-0">
+            <span id="stream-mode-dot" class="live-dot bg-[#8B8F87] text-[#8B8F87]"></span>
+            <span id="stream-mode-label">Simulasi</span>
           </span>
         </div>
 
-        <!-- 16:9 Player Stage -->
-        <div id="camera-stage" class="camera-stage relative aspect-video w-full bg-[#060b14] overflow-hidden">
-          <!-- HLS / Fallback HTML5 Video -->
+        <!-- 16:9 Clean Viewport -->
+        <div id="camera-stage" class="camera-stage relative aspect-video w-full bg-[#2B3036] overflow-hidden">
+          <!-- HLS / Local MP4 Fallback -->
           <video
             id="cctv-video"
             class="hidden w-full h-full object-cover"
@@ -218,67 +206,65 @@
             title="YouTube Live CCTV Jl. Asia Afrika"
           ></iframe>
 
-          <!-- MJPEG OpenCV Image -->
+          <!-- MJPEG OpenCV Stream -->
           <img
             id="cctv-mjpeg"
             class="hidden w-full h-full object-cover"
             alt="Stream MJPEG CCTV Jl. Asia Afrika"
           />
 
-          <!-- Built-in 60fps Canvas Simulation Fallback (shown when no live URL & no local MP4 yet) -->
+          <!-- Clean Top-Down Schematic Canvas Simulation -->
           <canvas
             id="cctv-sim-canvas"
             class="w-full h-full block"
-            aria-label="Simulasi visual arus lalu lintas Jl. Asia Afrika"
+            aria-label="Visualisasi skematik arus lalu lintas Jl. Asia Afrika"
           ></canvas>
 
-          <!-- Subtle Top-Left CCTV HUD Overlay -->
-          <div class="pointer-events-none absolute top-3 left-3 flex items-center gap-2 bg-[#0b1220]/85 border border-[#1e293b] px-2.5 py-1 rounded-md text-[11px] font-medium text-[#f8fafc] tabular-nums">
-            <span id="hud-dot" class="w-1.5 h-1.5 rounded-full bg-[#f59e0b]"></span>
-            <span>{{ camera_config.camera_info.id }}</span>
-            <span class="text-[#64748b]">|</span>
-            <span id="hud-clock" class="text-[#cbd5e1]">--:--:-- WIB</span>
-          </div>
-
-          <!-- Subtle Bottom-Right Watermark -->
-          <div id="hud-fallback-note" class="pointer-events-none hidden absolute bottom-3 left-3 right-3 sm:right-auto bg-[#0b1220]/88 border border-[#f59e0b]/35 px-3 py-1.5 rounded-md text-[11px] text-[#fde68a]">
-            Mode Simulasi Aktif — URL stream belum diisi atau file <code class="text-[#38bdf8]">asia_afrika_sample.mp4</code> belum tersedia.
+          <!-- Responsive Top Overlay Row (never clips on right edge at 360px or 1440px) -->
+          <div class="pointer-events-none absolute inset-x-3 top-3 flex items-center justify-between gap-2">
+            <span class="bg-[#181A18]/80 text-[#F6F5F1] px-2.5 py-1 rounded-md text-[11px] font-medium tabular-nums truncate max-w-[52%]">
+              <span id="hud-clock">--:--:-- WIB</span>
+            </span>
+            <span id="hud-status-pill" class="bg-[#FFFFFF]/95 text-[#181A18] px-2.5 py-1 rounded-md text-[11px] font-semibold tabular-nums flex items-center gap-1.5 shrink-0 max-w-[46%] shadow-sm">
+              <span id="hud-status-dot" class="w-1.5 h-1.5 rounded-full bg-[#D97706] shrink-0"></span>
+              <span id="hud-status-text" class="truncate">-- kend/jam</span>
+            </span>
           </div>
         </div>
 
-        <!-- Player Controls Bar -->
-        <div class="px-3 sm:px-4 py-2.5 bg-[#0e1728] border-t border-[#1e293b] flex flex-wrap items-center justify-between gap-2.5">
-          <!-- Mode Switcher (Live / Simulasi) with sliding thumb -->
-          <div class="segmented-group" data-segmented="camera-mode" role="group" aria-label="Pilih mode kamera">
-            <span class="segmented-thumb accent" aria-hidden="true"></span>
+        <!-- Controls Bar -->
+        <div class="px-4 sm:px-5 py-3 bg-[#FAFAF7] border-t border-[#ECEAE3] flex flex-wrap items-center justify-between gap-3">
+          <!-- Synced Live / Simulasi Segmented Control -->
+          <div class="segmented-group" data-segmented="camera-mode" role="group" aria-label="Pilih mode tayangan">
+            <span class="segmented-thumb" aria-hidden="true"></span>
             <button
               type="button"
               data-value="live"
-              class="segmented-btn accent-active touch-target px-3 sm:px-3.5 py-1.5 text-xs rounded-lg"
-              aria-pressed="true"
+              class="segmented-btn touch-target px-3.5 py-1.5 text-xs rounded-md"
+              aria-pressed="false"
             >
               Live
             </button>
             <button
               type="button"
               data-value="simulation"
-              class="segmented-btn accent-active touch-target px-3 sm:px-3.5 py-1.5 text-xs rounded-lg"
-              aria-pressed="false"
+              class="segmented-btn touch-target px-3.5 py-1.5 text-xs rounded-md"
+              aria-pressed="true"
             >
               Simulasi
             </button>
           </div>
 
-          <!-- Right Player Utility Buttons -->
+          <!-- Utility Buttons -->
           <div class="flex items-center gap-2">
             <button
               id="btn-camera-info"
               type="button"
-              class="touch-target h-9 px-3 rounded-lg bg-[#111c2f] hover:bg-[#16233a] border border-[#1e293b] hover:border-[#334866] text-xs font-medium text-[#cbd5e1] flex items-center gap-1.5 transition-all"
+              class="touch-target h-9 px-3 rounded-lg bg-white hover:bg-[#F6F5F1] border border-[#E4E2DA] text-xs font-medium text-[#181A18] flex items-center gap-1.5 transition-colors"
               aria-expanded="false"
               aria-controls="camera-info-panel"
             >
-              <svg class="w-4 h-4 text-[#38bdf8]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg class="w-4 h-4 text-[#0F766E]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="10"></circle>
                 <line x1="12" y1="16" x2="12" y2="12"></line>
                 <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -289,11 +275,11 @@
             <button
               id="btn-fullscreen"
               type="button"
-              class="touch-target h-9 px-3 rounded-lg bg-[#111c2f] hover:bg-[#16233a] border border-[#1e293b] hover:border-[#334866] text-xs font-medium text-[#cbd5e1] flex items-center gap-1.5 transition-all"
-              aria-label="Tampilkan layar penuh"
-              title="Fullscreen"
+              class="touch-target h-9 px-3 rounded-lg bg-white hover:bg-[#F6F5F1] border border-[#E4E2DA] text-xs font-medium text-[#181A18] flex items-center gap-1.5 transition-colors"
+              aria-label="Layar penuh"
+              title="Layar penuh"
             >
-              <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg class="w-4 h-4 text-[#636761]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="15 3 21 3 21 9"></polyline>
                 <polyline points="9 21 3 21 3 15"></polyline>
                 <line x1="21" y1="3" x2="14" y2="10"></line>
@@ -304,195 +290,199 @@
           </div>
         </div>
 
-        <!-- Collapsible Camera Info Panel -->
-        <div id="camera-info-panel" class="collapse-panel bg-[#0b1220] border-t border-[#1e293b]/70">
-          <div class="px-4 py-3.5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs">
+        <!-- Collapsible Info Kamera Drawer (technical details live here cleanly) -->
+        <div id="camera-info-panel" class="collapse-panel bg-white border-t border-[#ECEAE3]">
+          <div class="px-4 sm:px-5 py-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 text-xs">
             <div>
-              <p class="text-[#64748b] uppercase tracking-wider text-[10px] font-semibold">Lokasi</p>
-              <p class="text-[#e2e8f0] mt-0.5">{{ camera_config.camera_info.location }}</p>
+              <p class="text-[#8B8F87] uppercase tracking-wider text-[10px] font-semibold">Lokasi</p>
+              <p class="text-[#181A18] mt-0.5">{{ camera_config.camera_info.location }}</p>
             </div>
             <div>
-              <p class="text-[#64748b] uppercase tracking-wider text-[10px] font-semibold">Arah Pantauan</p>
-              <p class="text-[#e2e8f0] mt-0.5">{{ camera_config.camera_info.direction }}</p>
+              <p class="text-[#8B8F87] uppercase tracking-wider text-[10px] font-semibold">Arah Pantauan</p>
+              <p class="text-[#181A18] mt-0.5">{{ camera_config.camera_info.direction }}</p>
             </div>
             <div>
-              <p class="text-[#64748b] uppercase tracking-wider text-[10px] font-semibold">Status Koneksi</p>
-              <p id="info-connection-status" class="text-[#fbbf24] font-medium mt-0.5">Cadangan / Simulasi</p>
+              <p class="text-[#8B8F87] uppercase tracking-wider text-[10px] font-semibold">Sumber Aktif</p>
+              <p id="info-connection-status" class="text-[#181A18] font-medium mt-0.5">Simulasi skematik</p>
             </div>
             <div>
-              <p class="text-[#64748b] uppercase tracking-wider text-[10px] font-semibold">Mode Konfigurasi</p>
-              <p class="text-[#e2e8f0] mt-0.5 uppercase">{{ camera_config.mode }} · {{ camera_config.camera_info.resolution }}</p>
+              <p class="text-[#8B8F87] uppercase tracking-wider text-[10px] font-semibold">Mode Konfigurasi</p>
+              <p class="text-[#181A18] mt-0.5 uppercase">{{ camera_config.mode }} · {{ camera_config.camera_info.resolution }}</p>
             </div>
             <div>
-              <p class="text-[#64748b] uppercase tracking-wider text-[10px] font-semibold">Koordinat</p>
-              <p class="text-[#e2e8f0] mt-0.5 tabular-nums">{{ camera_config.camera_info.coordinates }}</p>
+              <p class="text-[#8B8F87] uppercase tracking-wider text-[10px] font-semibold">Koordinat</p>
+              <p class="text-[#181A18] mt-0.5 tabular-nums">{{ camera_config.camera_info.coordinates }}</p>
             </div>
             <div>
-              <p class="text-[#64748b] uppercase tracking-wider text-[10px] font-semibold">Sumber Data</p>
-              <p class="text-[#e2e8f0] mt-0.5">{{ camera_config.camera_info.provider }}</p>
+              <p class="text-[#8B8F87] uppercase tracking-wider text-[10px] font-semibold">Catatan Teknis</p>
+              <p id="info-tech-note" class="text-[#636761] mt-0.5">
+                Atur stream live di <code class="text-[#0F766E]">web/config.py</code> atau tambahkan <code class="text-[#0F766E]">asia_afrika_sample.mp4</code> di <code class="text-[#0F766E]">web/static/videos/</code>.
+              </p>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Right Column: KPI Cards (2x2 on mobile) + Prediksi Cepat -->
-      <div class="lg:col-span-4 space-y-4">
-        <!-- KPI Summary Grid: 2x2 on mobile, Total full-width + 3 compact cols on desktop -->
-        <div class="grid grid-cols-2 lg:grid-cols-3 gap-3 reveal reveal-d2">
-          <!-- Total Kendaraan Card -->
-          <div class="tm-card tm-card-interactive p-3.5 sm:p-4 lg:col-span-3 flex flex-col justify-between">
-            <div class="flex items-start justify-between gap-2">
-              <div>
-                <p class="text-[11px] sm:text-xs font-medium text-[#94a3b8]">Total Kendaraan / Jam</p>
-                <div class="flex items-baseline gap-2 mt-1.5 flex-wrap">
-                  <span id="kpi-total" class="text-2xl sm:text-4xl font-extrabold tracking-tight text-[#f8fafc] tabular-nums">
-                    <span class="skeleton inline-block w-20 h-8 align-middle"></span>
+      <!-- Right Column: Single Flat KPI Card + Single Flat Prediksi Card (No Nested Boxes!) -->
+      <div class="lg:col-span-4 space-y-5">
+
+        <!-- Card 1: Total Kendaraan + Hairline-divided Motor/Mobil/Besar strip -->
+        <div class="tm-card overflow-hidden reveal reveal-d2">
+          <div class="p-5">
+            <div class="flex items-start justify-between gap-3">
+              <div class="min-w-0">
+                <p class="text-xs font-medium uppercase tracking-wider text-[#8B8F87]">Volume Saat Ini</p>
+                <div class="flex items-baseline gap-2.5 mt-1.5 flex-wrap">
+                  <span id="kpi-total" class="text-4xl font-bold tracking-tight text-[#181A18] tabular-nums leading-none">
+                    <span class="skeleton inline-block w-24 h-9 align-middle"></span>
                   </span>
-                  <span id="kpi-delta" class="text-xs font-semibold tabular-nums text-[#94a3b8]">--</span>
+                  <span class="text-xs text-[#636761]">kend/jam</span>
                 </div>
               </div>
-              <span id="kpi-status-badge" class="status-badge bg-[#16233a] border-[#2d3f5a] text-[#94a3b8] shrink-0">
-                Memuat...
+              <span id="kpi-status-badge" class="status-badge status-neutral shrink-0 mt-0.5">
+                --
               </span>
             </div>
-            <p id="kpi-subtitle" class="text-[11px] text-[#64748b] mt-2 tabular-nums">
-              Dibandingkan jam sebelumnya · Rata-rata hari ini: --
-            </p>
+
+            <div class="flex items-center gap-2 mt-3 text-xs text-[#636761] tabular-nums">
+              <span id="kpi-delta" class="font-semibold text-[#636761]">--</span>
+              <span class="text-[#D3D0C6]">·</span>
+              <span id="kpi-subtitle" class="truncate">Rata-rata hari ini: --</span>
+            </div>
           </div>
 
-          <!-- Motor Interactive Category Card -->
-          <button
-            type="button"
-            data-highlight-series="motor"
-            class="kpi-cat-btn rounded-2xl p-3 sm:p-3.5 text-left flex flex-col justify-between"
-            style="--cat-color: #38bdf8; --cat-bg: rgba(56, 189, 248, 0.12);"
-            aria-label="Sorot seri Motor pada grafik"
-          >
-            <div class="flex items-center justify-between gap-1 w-full">
-              <span class="text-[11px] font-medium text-[#94a3b8]">Motor</span>
-              <span class="w-2 h-2 rounded-full bg-[#38bdf8]"></span>
-            </div>
-            <p id="kpi-motor" class="text-xl sm:text-2xl font-bold text-[#f8fafc] tabular-nums mt-1.5">
-              <span class="skeleton inline-block w-12 h-6"></span>
-            </p>
-            <p id="kpi-motor-share" class="text-[11px] text-[#38bdf8] font-medium tabular-nums mt-0.5">--% porsi</p>
-          </button>
+          <!-- Clean 3-column strip separated by thin hairlines (no inner card borders) -->
+          <div class="border-t border-[#ECEAE3] grid grid-cols-3 divide-x divide-[#ECEAE3]" aria-label="Rincian kategori kendaraan">
+            <button
+              type="button"
+              data-highlight-series="motor"
+              class="kpi-strip-btn touch-target px-3 py-3 text-left"
+              style="--cat-color: #0F766E;"
+              title="Klik untuk menyorot seri Motor di grafik"
+            >
+              <span class="flex items-center gap-1.5 text-[11px] font-medium text-[#636761]">
+                <span class="w-2 h-2 rounded-full bg-[#0F766E] shrink-0"></span>
+                Motor
+              </span>
+              <span id="kpi-motor" class="block text-lg font-bold text-[#181A18] tabular-nums mt-1 leading-tight">
+                <span class="skeleton inline-block w-10 h-5"></span>
+              </span>
+              <span id="kpi-motor-share" class="block text-[11px] text-[#8B8F87] tabular-nums mt-0.5">--%</span>
+            </button>
 
-          <!-- Mobil Interactive Category Card -->
-          <button
-            type="button"
-            data-highlight-series="mobil"
-            class="kpi-cat-btn rounded-2xl p-3 sm:p-3.5 text-left flex flex-col justify-between"
-            style="--cat-color: #818cf8; --cat-bg: rgba(129, 140, 248, 0.12);"
-            aria-label="Sorot seri Mobil pada grafik"
-          >
-            <div class="flex items-center justify-between gap-1 w-full">
-              <span class="text-[11px] font-medium text-[#94a3b8]">Mobil</span>
-              <span class="w-2 h-2 rounded-full bg-[#818cf8]"></span>
-            </div>
-            <p id="kpi-mobil" class="text-xl sm:text-2xl font-bold text-[#f8fafc] tabular-nums mt-1.5">
-              <span class="skeleton inline-block w-12 h-6"></span>
-            </p>
-            <p id="kpi-mobil-share" class="text-[11px] text-[#818cf8] font-medium tabular-nums mt-0.5">--% porsi</p>
-          </button>
+            <button
+              type="button"
+              data-highlight-series="mobil"
+              class="kpi-strip-btn touch-target px-3 py-3 text-left"
+              style="--cat-color: #334155;"
+              title="Klik untuk menyorot seri Mobil di grafik"
+            >
+              <span class="flex items-center gap-1.5 text-[11px] font-medium text-[#636761]">
+                <span class="w-2 h-2 rounded-full bg-[#334155] shrink-0"></span>
+                Mobil
+              </span>
+              <span id="kpi-mobil" class="block text-lg font-bold text-[#181A18] tabular-nums mt-1 leading-tight">
+                <span class="skeleton inline-block w-10 h-5"></span>
+              </span>
+              <span id="kpi-mobil-share" class="block text-[11px] text-[#8B8F87] tabular-nums mt-0.5">--%</span>
+            </button>
 
-          <!-- Kendaraan Besar Interactive Category Card -->
-          <button
-            type="button"
-            data-highlight-series="kendaraan_besar"
-            class="kpi-cat-btn rounded-2xl p-3 sm:p-3.5 text-left flex flex-col justify-between"
-            style="--cat-color: #2dd4bf; --cat-bg: rgba(45, 212, 191, 0.12);"
-            aria-label="Sorot seri Kendaraan Besar pada grafik"
-          >
-            <div class="flex items-center justify-between gap-1 w-full">
-              <span class="text-[11px] font-medium text-[#94a3b8]">Besar</span>
-              <span class="w-2 h-2 rounded-full bg-[#2dd4bf]"></span>
-            </div>
-            <p id="kpi-besar" class="text-xl sm:text-2xl font-bold text-[#f8fafc] tabular-nums mt-1.5">
-              <span class="skeleton inline-block w-10 h-6"></span>
-            </p>
-            <p id="kpi-besar-share" class="text-[11px] text-[#2dd4bf] font-medium tabular-nums mt-0.5">--% porsi</p>
-          </button>
+            <button
+              type="button"
+              data-highlight-series="kendaraan_besar"
+              class="kpi-strip-btn touch-target px-3 py-3 text-left"
+              style="--cat-color: #D97706;"
+              title="Klik untuk menyorot seri Kendaraan Besar di grafik"
+            >
+              <span class="flex items-center gap-1.5 text-[11px] font-medium text-[#636761]">
+                <span class="w-2 h-2 rounded-full bg-[#D97706] shrink-0"></span>
+                Besar
+              </span>
+              <span id="kpi-besar" class="block text-lg font-bold text-[#181A18] tabular-nums mt-1 leading-tight">
+                <span class="skeleton inline-block w-8 h-5"></span>
+              </span>
+              <span id="kpi-besar-share" class="block text-[11px] text-[#8B8F87] tabular-nums mt-0.5">--%</span>
+            </button>
+          </div>
+          <div class="px-4 py-1.5 bg-[#FAFAF7] border-t border-[#ECEAE3] flex items-center justify-between text-[11px] text-[#8B8F87]">
+            <span>Klik kategori untuk filter grafik</span>
+            <button id="btn-clear-highlight" type="button" class="hidden text-[#0F766E] font-medium hover:underline">Reset</button>
+          </div>
         </div>
 
-        <!-- Prediksi Cepat Interaktif Card -->
-        <div id="section-prediksi" class="tm-card p-4 sm:p-5 reveal reveal-d3">
-          <div class="flex items-center justify-between gap-2 mb-3">
-            <div>
-              <h2 class="text-sm font-semibold text-[#f8fafc]">Prediksi Kepadatan</h2>
-              <p id="predict-model-label" class="text-[11px] text-[#64748b]">Baseline Heuristik + Tren</p>
+        <!-- Card 2: Prediksi Kepadatan (ONE white card, clean dividers, zero nested boxes) -->
+        <div id="section-prediksi" class="tm-card overflow-hidden reveal reveal-d3">
+          <div class="p-5 pb-4">
+            <div class="flex items-baseline justify-between gap-2 mb-3.5">
+              <h2 class="text-xs font-semibold uppercase tracking-wider text-[#8B8F87]">Prediksi Kepadatan</h2>
+              <span id="predict-model-label" class="text-[11px] text-[#8B8F87] truncate">Baseline</span>
             </div>
-            <span class="text-[10px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded bg-[#38bdf8]/12 text-[#38bdf8] border border-[#38bdf8]/25">
-              Proyeksi
-            </span>
+
+            <!-- Segmented Control (+1 / +3 / +6 Jam) -->
+            <div class="segmented-group w-full" data-segmented="predict-horizon" role="group" aria-label="Pilih rentang prediksi">
+              <span class="segmented-thumb" aria-hidden="true"></span>
+              <button type="button" data-value="1" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="true">+1 Jam</button>
+              <button type="button" data-value="3" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="false">+3 Jam</button>
+              <button type="button" data-value="6" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="false">+6 Jam</button>
+            </div>
           </div>
 
-          <!-- Segmented Pill (+1 Jam, +3 Jam, +6 Jam) -->
-          <div class="segmented-group w-full mb-4" data-segmented="predict-horizon" role="group" aria-label="Pilih rentang prediksi">
-            <span class="segmented-thumb accent" aria-hidden="true"></span>
-            <button type="button" data-value="1" class="segmented-btn accent-active flex-1 touch-target py-2 text-xs rounded-lg" aria-pressed="true">+1 Jam</button>
-            <button type="button" data-value="3" class="segmented-btn accent-active flex-1 touch-target py-2 text-xs rounded-lg" aria-pressed="false">+3 Jam</button>
-            <button type="button" data-value="6" class="segmented-btn accent-active flex-1 touch-target py-2 text-xs rounded-lg" aria-pressed="false">+6 Jam</button>
-          </div>
-
-          <!-- Prediction Result Display -->
-          <div class="rounded-xl bg-[#0b1220] border border-[#1e293b] p-3.5">
+          <!-- Prediction Metric Area (hairline divider, no inner card box) -->
+          <div class="px-5 py-4 border-t border-[#ECEAE3]">
             <div class="flex items-start justify-between gap-3">
               <div>
-                <p class="text-[11px] text-[#94a3b8]">
-                  Perkiraan pukul <span id="pred-target-time" class="text-[#f8fafc] font-semibold tabular-nums">--:--</span>
+                <p class="text-xs text-[#636761]">
+                  Pukul <span id="pred-target-time" class="font-semibold text-[#181A18] tabular-nums">--:--</span>
                 </p>
                 <div class="flex items-baseline gap-2 mt-1">
-                  <span id="pred-total" class="text-3xl font-extrabold text-[#f8fafc] tabular-nums">
-                    <span class="skeleton inline-block w-16 h-8 align-middle"></span>
+                  <span id="pred-total" class="text-4xl font-bold tracking-tight text-[#181A18] tabular-nums leading-none">
+                    <span class="skeleton inline-block w-20 h-9 align-middle"></span>
                   </span>
-                  <span class="text-xs text-[#64748b]">kend/jam</span>
+                  <span class="text-xs text-[#636761]">kend/jam</span>
                 </div>
               </div>
-              <span id="pred-status-badge" class="status-badge bg-[#16233a] border-[#2d3f5a] text-[#94a3b8]">--</span>
+              <span id="pred-status-badge" class="status-badge status-neutral shrink-0 mt-1">--</span>
             </div>
 
-            <div class="mt-3 pt-2.5 border-t border-[#1e293b] flex items-center justify-between text-[11px] text-[#94a3b8]">
-              <span>Perubahan: <strong id="pred-delta" class="text-[#f8fafc] tabular-nums">--</strong></span>
-              <span>Keyakinan: <strong id="pred-confidence" class="text-[#38bdf8] tabular-nums">--%</strong></span>
-            </div>
-
-            <!-- Mini breakdown bar -->
-            <div class="mt-2.5 grid grid-cols-3 gap-2 text-[11px] tabular-nums">
-              <div class="rounded-lg bg-[#111c2f] px-2 py-1.5 border border-[#1e293b]">
-                <span class="text-[#64748b] block text-[10px]">Motor</span>
-                <span id="pred-motor" class="font-semibold text-[#38bdf8]">--</span>
-              </div>
-              <div class="rounded-lg bg-[#111c2f] px-2 py-1.5 border border-[#1e293b]">
-                <span class="text-[#64748b] block text-[10px]">Mobil</span>
-                <span id="pred-mobil" class="font-semibold text-[#818cf8]">--</span>
-              </div>
-              <div class="rounded-lg bg-[#111c2f] px-2 py-1.5 border border-[#1e293b]">
-                <span class="text-[#64748b] block text-[10px]">Besar</span>
-                <span id="pred-besar" class="font-semibold text-[#2dd4bf]">--</span>
-              </div>
+            <div class="mt-3 flex items-center gap-2 text-xs text-[#636761] tabular-nums">
+              <span id="pred-delta" class="font-semibold text-[#181A18]">--</span>
+              <span class="text-[#D3D0C6]">·</span>
+              <span>Keyakinan <strong id="pred-confidence" class="text-[#0F766E] font-semibold">--%</strong></span>
             </div>
           </div>
-          <p class="text-[11px] text-[#64748b] mt-2.5 leading-relaxed">
-            Klik kartu <span class="text-[#cbd5e1]">Motor / Mobil / Besar</span> di atas untuk menyorot seri tersebut di grafik tren.
-          </p>
+
+          <!-- Prediction Breakdown Row (hairline divider, flat columns) -->
+          <div class="px-5 py-3.5 border-t border-[#ECEAE3] grid grid-cols-3 gap-3 tabular-nums">
+            <div>
+              <span class="text-[11px] text-[#8B8F87] block">Motor</span>
+              <span id="pred-motor" class="text-sm font-bold text-[#0F766E]">--</span>
+            </div>
+            <div>
+              <span class="text-[11px] text-[#8B8F87] block">Mobil</span>
+              <span id="pred-mobil" class="text-sm font-bold text-[#334155]">--</span>
+            </div>
+            <div>
+              <span class="text-[11px] text-[#8B8F87] block">Besar</span>
+              <span id="pred-besar" class="text-sm font-bold text-[#D97706]">--</span>
+            </div>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- ROW 2: Grafik Interaktif (Chart.js) -->
-    <section id="section-grafik" class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 reveal reveal-d4">
-      <!-- Line Chart: Tren Aktual vs Prediksi (8 cols) -->
-      <div class="lg:col-span-8 tm-card p-4 sm:p-5 flex flex-col">
+    <!-- ROW 2: Grafik Interaktif (Chart.js Light Editorial) -->
+    <section id="section-grafik" class="grid grid-cols-1 lg:grid-cols-12 gap-5 reveal reveal-d4">
+      <!-- Line Chart: Aktual vs Prediksi (8 cols) -->
+      <div class="lg:col-span-8 tm-card p-5 flex flex-col">
         <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
           <div>
-            <h2 class="text-sm sm:text-base font-semibold text-[#f8fafc]">Tren Lalu Lintas Aktual vs Prediksi</h2>
-            <p class="text-xs text-[#94a3b8] mt-0.5">
-              Garis solid = data aktual SQLite · Garis putus-putus = proyeksi <span id="chart-horizon-text" class="text-[#38bdf8] font-medium">+1 Jam</span>
+            <h2 class="text-base font-bold tracking-tight text-[#181A18]">Tren Lalu Lintas Aktual vs Prediksi</h2>
+            <p class="text-xs text-[#636761] mt-0.5">
+              Garis solid aktual · Garis putus-putus proyeksi <span id="chart-horizon-text" class="text-[#0F766E] font-semibold">+1 Jam</span>
             </p>
           </div>
 
-          <!-- Range Toggle Chips -->
+          <!-- Range Chips -->
           <div class="flex items-center gap-1.5" role="group" aria-label="Pilih rentang waktu grafik">
             <button type="button" data-range="6h" class="chip-btn touch-target px-3 py-1.5 rounded-lg text-xs font-semibold">6 Jam</button>
             <button type="button" data-range="24h" class="chip-btn is-active touch-target px-3 py-1.5 rounded-lg text-xs font-semibold">24 Jam</button>
@@ -500,105 +490,97 @@
           </div>
         </div>
 
-        <!-- Series Visibility Toggle Chips -->
-        <div class="flex flex-wrap items-center gap-2 mb-3">
-          <button type="button" data-series-toggle="total" class="chip-btn is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-[#f8fafc]"></span> Total
+        <!-- Clean Series Visibility Toggle Pills -->
+        <div class="flex flex-wrap items-center gap-2 mb-4">
+          <button type="button" data-series-toggle="total" class="series-chip is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-[#181A18]"></span> Total
           </button>
-          <button type="button" data-series-toggle="prediksi" class="chip-btn is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
-            <span class="w-3 border-t-2 border-dashed border-[#38bdf8]"></span> Prediksi
+          <button type="button" data-series-toggle="prediksi" class="series-chip is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
+            <span class="w-3 border-t-2 border-dashed border-[#0F766E]"></span> Prediksi
           </button>
-          <button type="button" data-series-toggle="motor" class="chip-btn is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-[#38bdf8]"></span> Motor
+          <button type="button" data-series-toggle="motor" class="series-chip is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-[#0F766E]"></span> Motor
           </button>
-          <button type="button" data-series-toggle="mobil" class="chip-btn is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-[#818cf8]"></span> Mobil
+          <button type="button" data-series-toggle="mobil" class="series-chip is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-[#334155]"></span> Mobil
           </button>
-          <button type="button" data-series-toggle="kendaraan_besar" class="chip-btn is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-[#2dd4bf]"></span> Besar
+          <button type="button" data-series-toggle="kendaraan_besar" class="series-chip is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-[#D97706]"></span> Besar
           </button>
         </div>
 
-        <!-- Chart Canvas Wrapper -->
         <div class="relative h-64 sm:h-72 lg:h-80 w-full">
-          <div id="line-chart-skeleton" class="skeleton absolute inset-0 rounded-xl"></div>
+          <div id="line-chart-skeleton" class="skeleton absolute inset-0 rounded-lg"></div>
           <canvas id="trend-line-chart" aria-label="Grafik tren volume kendaraan aktual vs prediksi"></canvas>
         </div>
       </div>
 
       <!-- Doughnut / Bar Chart: Komposisi Kendaraan (4 cols) -->
-      <div class="lg:col-span-4 tm-card p-4 sm:p-5 flex flex-col">
+      <div class="lg:col-span-4 tm-card p-5 flex flex-col">
         <div class="flex items-start justify-between gap-2 mb-4">
-          <div>
-            <h2 class="text-sm sm:text-base font-semibold text-[#f8fafc]">Komposisi Kendaraan</h2>
-            <p id="comp-range-subtitle" class="text-xs text-[#94a3b8] mt-0.5">Rentang aktif: 24 Jam</p>
+          <div class="min-w-0">
+            <h2 class="text-base font-bold tracking-tight text-[#181A18]">Komposisi Kendaraan</h2>
+            <p id="comp-range-subtitle" class="text-xs text-[#636761] mt-0.5 truncate">Rentang aktif: 24 Jam</p>
           </div>
 
-          <!-- Doughnut / Bar Switcher -->
-          <div class="segmented-group" data-segmented="comp-chart" role="group" aria-label="Jenis grafik komposisi">
+          <div class="segmented-group shrink-0" data-segmented="comp-chart" role="group" aria-label="Jenis grafik komposisi">
             <span class="segmented-thumb" aria-hidden="true"></span>
-            <button type="button" data-value="doughnut" class="segmented-btn px-2.5 py-1 text-[11px] rounded-lg" aria-pressed="true">Doughnut</button>
-            <button type="button" data-value="bar" class="segmented-btn px-2.5 py-1 text-[11px] rounded-lg" aria-pressed="false">Bar</button>
+            <button type="button" data-value="doughnut" class="segmented-btn px-2.5 py-1 text-[11px] rounded-md" aria-pressed="true">Donut</button>
+            <button type="button" data-value="bar" class="segmented-btn px-2.5 py-1 text-[11px] rounded-md" aria-pressed="false">Bar</button>
           </div>
         </div>
 
         <div class="relative h-56 sm:h-60 w-full my-auto">
-          <div id="comp-chart-skeleton" class="skeleton absolute inset-0 rounded-xl"></div>
+          <div id="comp-chart-skeleton" class="skeleton absolute inset-0 rounded-lg"></div>
           <canvas id="composition-chart" aria-label="Grafik komposisi kategori kendaraan"></canvas>
         </div>
 
-        <!-- Clean Legend Summary -->
-        <div class="mt-4 pt-3 border-t border-[#1e293b] grid grid-cols-3 gap-2 text-center tabular-nums">
+        <div class="mt-4 pt-4 border-t border-[#ECEAE3] grid grid-cols-3 gap-2 text-center tabular-nums">
           <div>
-            <p class="text-[11px] text-[#94a3b8] flex items-center justify-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-[#38bdf8]"></span> Motor
+            <p class="text-[11px] text-[#636761] flex items-center justify-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-[#0F766E]"></span> Motor
             </p>
-            <p id="comp-motor-val" class="text-sm font-bold text-[#f8fafc] mt-0.5">--</p>
-            <p id="comp-motor-pct" class="text-[11px] text-[#38bdf8]">--%</p>
+            <p id="comp-motor-val" class="text-sm font-bold text-[#181A18] mt-0.5">--</p>
+            <p id="comp-motor-pct" class="text-[11px] text-[#0F766E] font-medium">--%</p>
           </div>
           <div>
-            <p class="text-[11px] text-[#94a3b8] flex items-center justify-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-[#818cf8]"></span> Mobil
+            <p class="text-[11px] text-[#636761] flex items-center justify-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-[#334155]"></span> Mobil
             </p>
-            <p id="comp-mobil-val" class="text-sm font-bold text-[#f8fafc] mt-0.5">--</p>
-            <p id="comp-mobil-pct" class="text-[11px] text-[#818cf8]">--%</p>
+            <p id="comp-mobil-val" class="text-sm font-bold text-[#181A18] mt-0.5">--</p>
+            <p id="comp-mobil-pct" class="text-[11px] text-[#334155] font-medium">--%</p>
           </div>
           <div>
-            <p class="text-[11px] text-[#94a3b8] flex items-center justify-center gap-1.5">
-              <span class="w-2 h-2 rounded-full bg-[#2dd4bf]"></span> Besar
+            <p class="text-[11px] text-[#636761] flex items-center justify-center gap-1.5">
+              <span class="w-2 h-2 rounded-full bg-[#D97706]"></span> Besar
             </p>
-            <p id="comp-besar-val" class="text-sm font-bold text-[#f8fafc] mt-0.5">--</p>
-            <p id="comp-besar-pct" class="text-[11px] text-[#2dd4bf]">--%</p>
+            <p id="comp-besar-val" class="text-sm font-bold text-[#181A18] mt-0.5">--</p>
+            <p id="comp-besar-pct" class="text-[11px] text-[#B45309] font-medium">--%</p>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ROW 3: Tabel Historis Data Tersimpan (SQLite) -->
+    <!-- ROW 3: Tabel Historis Editorial -->
     <section id="section-riwayat" class="tm-card overflow-hidden reveal reveal-d5">
-      <!-- Header & Action Toolbar -->
-      <div class="p-4 sm:p-5 border-b border-[#1e293b] space-y-3.5">
+      <div class="p-5 border-b border-[#ECEAE3] space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 class="text-sm sm:text-base font-semibold text-[#f8fafc]">Riwayat Data Lalu Lintas</h2>
-            <p class="text-xs text-[#94a3b8] mt-0.5">
-              Data tersimpan SQLite · Klik baris atau kartu untuk melihat detail jam tersebut
-            </p>
+            <h2 class="text-base font-bold tracking-tight text-[#181A18]">Riwayat Data Lalu Lintas</h2>
+            <p class="text-xs text-[#636761] mt-0.5">Klik baris untuk membuka rincian per jam</p>
           </div>
 
           <div class="flex items-center gap-2">
-            <!-- View Mode Toggle (Cards / Table) -->
             <div class="segmented-group" data-segmented="history-view" role="group" aria-label="Mode tampilan riwayat">
               <span class="segmented-thumb" aria-hidden="true"></span>
-              <button type="button" data-value="table" class="segmented-btn px-2.5 py-1.5 text-xs rounded-lg" aria-pressed="true">Tabel</button>
-              <button type="button" data-value="cards" class="segmented-btn px-2.5 py-1.5 text-xs rounded-lg" aria-pressed="false">Kartu</button>
+              <button type="button" data-value="table" class="segmented-btn px-3 py-1.5 text-xs rounded-md" aria-pressed="true">Tabel</button>
+              <button type="button" data-value="cards" class="segmented-btn px-3 py-1.5 text-xs rounded-md" aria-pressed="false">Kartu</button>
             </div>
 
-            <!-- Export CSV -->
             <button
               id="btn-export-csv"
               type="button"
-              class="touch-target h-9 px-3.5 rounded-lg bg-[#10b981]/15 hover:bg-[#10b981]/25 active:scale-[0.97] border border-[#10b981]/35 text-[#34d399] text-xs font-semibold flex items-center gap-1.5 transition-all"
+              class="touch-target h-9 px-3.5 rounded-lg bg-white hover:bg-[#F0FDFA] border border-[#E4E2DA] hover:border-[#99F6E4] text-[#0F766E] text-xs font-semibold flex items-center gap-1.5 transition-colors"
             >
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -610,9 +592,7 @@
           </div>
         </div>
 
-        <!-- Search & Status Filter Chips -->
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <!-- Status Chips -->
           <div class="flex flex-wrap items-center gap-1.5" role="group" aria-label="Filter status kepadatan">
             <button type="button" data-status="" class="chip-btn is-active px-3 py-1.5 rounded-full text-xs font-semibold">Semua</button>
             <button type="button" data-status="Lancar" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Lancar</button>
@@ -620,99 +600,91 @@
             <button type="button" data-status="Macet" class="chip-btn px-3 py-1.5 rounded-full text-xs font-semibold">Macet</button>
           </div>
 
-          <!-- Debounced Search -->
           <div class="relative w-full sm:w-64">
-            <svg class="w-4 h-4 text-[#64748b] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <svg class="w-4 h-4 text-[#8B8F87] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
             <input
               id="history-search"
               type="search"
-              placeholder="Cari jam, tanggal, catatan..."
-              class="w-full h-9 pl-9 pr-3 rounded-lg bg-[#0b1220] border border-[#1e293b] focus:border-[#38bdf8] text-xs sm:text-sm text-[#f8fafc] placeholder-[#64748b] transition-colors"
+              placeholder="Cari waktu atau catatan..."
+              class="w-full h-9 pl-9 pr-3 rounded-lg bg-[#FAFAF7] border border-[#E4E2DA] focus:bg-white focus:border-[#0F766E] text-xs sm:text-sm text-[#181A18] placeholder-[#8B8F87] transition-colors"
               aria-label="Cari data historis"
             />
           </div>
         </div>
       </div>
 
-      <!-- Loading Skeleton for History -->
-      <div id="history-skeleton" class="p-4 sm:p-5 space-y-2.5 hidden">
-        <div class="skeleton h-10 w-full"></div>
-        <div class="skeleton h-10 w-full"></div>
-        <div class="skeleton h-10 w-full"></div>
-        <div class="skeleton h-10 w-full"></div>
-        <div class="skeleton h-10 w-full"></div>
+      <!-- Loading Skeleton -->
+      <div id="history-skeleton" class="p-5 space-y-3 hidden">
+        <div class="skeleton h-9 w-full"></div>
+        <div class="skeleton h-9 w-full"></div>
+        <div class="skeleton h-9 w-full"></div>
+        <div class="skeleton h-9 w-full"></div>
+        <div class="skeleton h-9 w-full"></div>
       </div>
 
       <!-- Empty State -->
       <div id="history-empty" class="hidden px-6 py-12 text-center">
-        <div class="w-12 h-12 rounded-2xl bg-[#0b1220] border border-[#1e293b] flex items-center justify-center mx-auto mb-3 text-[#64748b]">
-          <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <circle cx="11" cy="11" r="8"></circle>
-            <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
-            <line x1="8" y1="11" x2="14" y2="11"></line>
-          </svg>
-        </div>
-        <p class="text-sm font-semibold text-[#f8fafc]">Tidak ada data yang cocok</p>
-        <p class="text-xs text-[#94a3b8] mt-1">Coba ubah filter status, rentang waktu, atau kata kunci pencarian.</p>
+        <p class="text-sm font-semibold text-[#181A18]">Tidak ada data yang cocok</p>
+        <p class="text-xs text-[#636761] mt-1">Ubah filter status, tanggal, atau kata kunci pencarian.</p>
         <button
           id="btn-reset-filters"
           type="button"
-          class="mt-4 px-4 py-2 rounded-lg bg-[#38bdf8]/15 hover:bg-[#38bdf8]/25 border border-[#38bdf8]/35 text-xs font-semibold text-[#38bdf8] transition-colors"
+          class="mt-4 px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-xs font-semibold text-white transition-colors"
         >
           Reset Filter
         </button>
       </div>
 
-      <!-- Desktop Table View -->
+      <!-- Desktop Editorial Table -->
       <div id="history-table-wrap" class="overflow-x-auto">
         <table class="w-full text-left border-collapse">
           <thead>
-            <tr class="bg-[#0e1728] border-b border-[#1e293b] text-[11px] font-semibold uppercase tracking-wider text-[#94a3b8]">
-              <th class="px-4 sm:px-5 py-3">
-                <button type="button" data-sort="timestamp" class="inline-flex items-center gap-1 hover:text-[#f8fafc] transition-colors">
+            <tr class="border-b border-[#E4E2DA] text-[11px] font-semibold uppercase tracking-wider text-[#8B8F87]">
+              <th class="px-5 py-3">
+                <button type="button" data-sort="timestamp" class="inline-flex items-center gap-1 hover:text-[#181A18] transition-colors">
                   <span>Waktu</span>
-                  <span id="sort-icon-timestamp" class="text-[#38bdf8]">↓</span>
+                  <span id="sort-icon-timestamp" class="text-[#0F766E]">↓</span>
                 </button>
               </th>
               <th class="px-3 py-3 text-right">Motor</th>
               <th class="px-3 py-3 text-right">Mobil</th>
               <th class="px-3 py-3 text-right">Besar</th>
               <th class="px-4 py-3 text-right">
-                <button type="button" data-sort="total" class="inline-flex items-center gap-1 hover:text-[#f8fafc] transition-colors ml-auto">
+                <button type="button" data-sort="total" class="inline-flex items-center gap-1 hover:text-[#181A18] transition-colors ml-auto">
                   <span>Total</span>
-                  <span id="sort-icon-total" class="text-[#64748b]">↕</span>
+                  <span id="sort-icon-total" class="text-[#B8B5AC]">↕</span>
                 </button>
               </th>
               <th class="px-4 py-3">Status</th>
-              <th class="px-4 sm:px-5 py-3 hidden lg:table-cell">Catatan</th>
+              <th class="px-5 py-3 hidden lg:table-cell">Catatan</th>
             </tr>
           </thead>
-          <tbody id="history-table-body" class="divide-y divide-[#1e293b] text-xs sm:text-sm"></tbody>
+          <tbody id="history-table-body" class="divide-y divide-[#EEEDE8] text-xs sm:text-sm"></tbody>
         </table>
       </div>
 
-      <!-- Mobile / Card List View -->
-      <div id="history-cards-wrap" class="hidden p-3 sm:p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
+      <!-- Mobile Card List View -->
+      <div id="history-cards-wrap" class="hidden p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
 
-      <!-- Pagination Footer -->
-      <div class="px-4 sm:px-5 py-3 bg-[#0e1728] border-t border-[#1e293b] flex flex-wrap items-center justify-between gap-3 text-xs text-[#94a3b8]">
+      <!-- Pagination -->
+      <div class="px-5 py-3.5 bg-[#FAFAF7] border-t border-[#ECEAE3] flex flex-wrap items-center justify-between gap-3 text-xs text-[#636761]">
         <p id="pagination-info" class="tabular-nums">Menampilkan 0 data</p>
         <div class="flex items-center gap-2">
           <button
             id="btn-page-prev"
             type="button"
-            class="touch-target px-3 py-1.5 rounded-lg bg-[#111c2f] border border-[#1e293b] hover:border-[#334866] disabled:opacity-40 disabled:cursor-not-allowed text-[#f8fafc] font-medium transition-colors"
+            class="touch-target px-3 py-1.5 rounded-lg bg-white border border-[#E4E2DA] hover:border-[#D3D0C6] disabled:opacity-40 disabled:cursor-not-allowed text-[#181A18] font-medium transition-colors"
           >
             ← Prev
           </button>
-          <span id="pagination-page" class="px-2 tabular-nums font-semibold text-[#f8fafc]">1 / 1</span>
+          <span id="pagination-page" class="px-2 tabular-nums font-semibold text-[#181A18]">1 / 1</span>
           <button
             id="btn-page-next"
             type="button"
-            class="touch-target px-3 py-1.5 rounded-lg bg-[#111c2f] border border-[#1e293b] hover:border-[#334866] disabled:opacity-40 disabled:cursor-not-allowed text-[#f8fafc] font-medium transition-colors"
+            class="touch-target px-3 py-1.5 rounded-lg bg-white border border-[#E4E2DA] hover:border-[#D3D0C6] disabled:opacity-40 disabled:cursor-not-allowed text-[#181A18] font-medium transition-colors"
           >
             Next →
           </button>
@@ -721,11 +693,11 @@
     </section>
 
     <!-- Minimal Footer -->
-    <footer class="text-center text-[11px] text-[#64748b] pt-2 pb-4">
+    <footer class="text-center text-xs text-[#8B8F87] pt-2 pb-4">
       Traffic Monitoring &amp; Prediction · Jl. Asia Afrika, Bandung · Ambang status:
-      <span class="text-[#34d399]">Lancar &lt; {{ camera_config.thresholds.lancar_max }}</span>,
-      <span class="text-[#fbbf24]">Padat {{ camera_config.thresholds.lancar_max }}–{{ camera_config.thresholds.padat_max - 1 }}</span>,
-      <span class="text-[#f87171]">Macet ≥ {{ camera_config.thresholds.padat_max }}</span> kend/jam
+      <span class="text-[#15803D] font-medium">Lancar &lt; {{ camera_config.thresholds.lancar_max }}</span>,
+      <span class="text-[#B45309] font-medium">Padat {{ camera_config.thresholds.lancar_max }}–{{ camera_config.thresholds.padat_max - 1 }}</span>,
+      <span class="text-[#B91C1C] font-medium">Macet ≥ {{ camera_config.thresholds.padat_max }}</span> kend/jam
     </footer>
   </main>
 
@@ -733,25 +705,25 @@
        Mobile Bottom Navigation Bar (<768px)
        ====================================================================== -->
   <nav
-    class="mobile-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40 bg-[#0b1220] border-t border-[#1e293b]"
+    class="mobile-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[#E4E2DA]"
     aria-label="Navigasi bagian dashboard"
   >
     <div class="grid grid-cols-4">
-      <a href="#section-live" data-nav-target="section-live" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-medium text-[#38bdf8] gap-0.5 transition-colors">
+      <a href="#section-live" data-nav-target="section-live" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-semibold text-[#0F766E] gap-0.5 transition-colors">
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M23 7l-7 5 7 5V7z"></path>
           <rect x="1" y="5" width="15" height="14" rx="2"></rect>
         </svg>
         <span>Live</span>
       </a>
-      <a href="#section-prediksi" data-nav-target="section-prediksi" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-medium text-[#94a3b8] gap-0.5 transition-colors">
+      <a href="#section-prediksi" data-nav-target="section-prediksi" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-medium text-[#636761] gap-0.5 transition-colors">
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline>
           <polyline points="17 6 23 6 23 12"></polyline>
         </svg>
         <span>Prediksi</span>
       </a>
-      <a href="#section-grafik" data-nav-target="section-grafik" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-medium text-[#94a3b8] gap-0.5 transition-colors">
+      <a href="#section-grafik" data-nav-target="section-grafik" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-medium text-[#636761] gap-0.5 transition-colors">
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <line x1="18" y1="20" x2="18" y2="10"></line>
           <line x1="12" y1="20" x2="12" y2="4"></line>
@@ -759,7 +731,7 @@
         </svg>
         <span>Grafik</span>
       </a>
-      <a href="#section-riwayat" data-nav-target="section-riwayat" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-medium text-[#94a3b8] gap-0.5 transition-colors">
+      <a href="#section-riwayat" data-nav-target="section-riwayat" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-medium text-[#636761] gap-0.5 transition-colors">
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
           <polyline points="14 2 14 8 20 8"></polyline>
@@ -772,19 +744,19 @@
   </nav>
 
   <!-- ======================================================================
-       Detail Record Modal / Drawer
+       Detail Record Modal (Clean light editorial, divider-separated)
        ====================================================================== -->
-  <div id="detail-modal" class="modal-overlay fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#030712]/75" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal-dialog w-full sm:max-w-lg rounded-t-2xl sm:rounded-2xl bg-[#111c2f] border border-[#2d3f5a] overflow-hidden">
-      <div class="px-5 py-4 border-b border-[#1e293b] flex items-center justify-between gap-3">
+  <div id="detail-modal" class="modal-overlay fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#181A18]/40" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-dialog w-full sm:max-w-md rounded-t-2xl sm:rounded-xl bg-white border border-[#E4E2DA] shadow-xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-[#ECEAE3] flex items-center justify-between gap-3">
         <div>
-          <h3 id="modal-title" class="text-base font-bold text-[#f8fafc]">Detail Data Lalu Lintas</h3>
-          <p id="modal-subtitle" class="text-xs text-[#94a3b8] tabular-nums mt-0.5">--</p>
+          <h3 id="modal-title" class="text-base font-bold text-[#181A18]">Detail Data Lalu Lintas</h3>
+          <p id="modal-subtitle" class="text-xs text-[#636761] tabular-nums mt-0.5">--</p>
         </div>
         <button
           id="btn-close-modal"
           type="button"
-          class="touch-target w-9 h-9 rounded-lg bg-[#0b1220] border border-[#1e293b] hover:border-[#334866] flex items-center justify-center text-[#94a3b8] hover:text-[#f8fafc] transition-colors"
+          class="touch-target w-9 h-9 rounded-lg hover:bg-[#F6F5F1] flex items-center justify-center text-[#636761] hover:text-[#181A18] transition-colors"
           aria-label="Tutup modal detail"
         >
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -794,60 +766,54 @@
         </button>
       </div>
 
-      <div class="p-5 space-y-4">
-        <div class="flex items-center justify-between gap-3 bg-[#0b1220] border border-[#1e293b] rounded-xl p-4">
-          <div>
-            <p class="text-xs text-[#94a3b8]">Total Kendaraan Tercatat</p>
-            <p id="modal-total" class="text-3xl font-extrabold text-[#f8fafc] tabular-nums mt-0.5">--</p>
-          </div>
-          <span id="modal-status-badge" class="status-badge">--</span>
-        </div>
-
-        <!-- Proportion Stacked Bar -->
+      <div class="px-5 py-5 flex items-center justify-between gap-3">
         <div>
-          <p class="text-[11px] font-semibold uppercase tracking-wider text-[#64748b] mb-2">Proporsi Kategori Kendaraan</p>
-          <div class="h-3 w-full rounded-full overflow-hidden flex bg-[#0b1220] border border-[#1e293b]">
-            <div id="modal-bar-motor" class="bg-[#38bdf8] h-full transition-all" style="width: 0%"></div>
-            <div id="modal-bar-mobil" class="bg-[#818cf8] h-full transition-all" style="width: 0%"></div>
-            <div id="modal-bar-besar" class="bg-[#2dd4bf] h-full transition-all" style="width: 0%"></div>
+          <p class="text-xs font-medium uppercase tracking-wider text-[#8B8F87]">Total Kendaraan</p>
+          <p id="modal-total" class="text-4xl font-bold tracking-tight text-[#181A18] tabular-nums mt-1 leading-none">--</p>
+        </div>
+        <span id="modal-status-badge" class="status-badge status-neutral">--</span>
+      </div>
+
+      <div class="px-5 pb-5">
+        <div class="h-2.5 w-full rounded-full overflow-hidden flex bg-[#ECEAE3]">
+          <div id="modal-bar-motor" class="bg-[#0F766E] h-full transition-all" style="width: 0%"></div>
+          <div id="modal-bar-mobil" class="bg-[#334155] h-full transition-all" style="width: 0%"></div>
+          <div id="modal-bar-besar" class="bg-[#D97706] h-full transition-all" style="width: 0%"></div>
+        </div>
+        <div class="grid grid-cols-3 divide-x divide-[#ECEAE3] mt-4 tabular-nums">
+          <div class="pr-3">
+            <span class="text-[11px] text-[#8B8F87] block">Motor</span>
+            <span id="modal-motor" class="text-lg font-bold text-[#0F766E]">--</span>
+            <span id="modal-motor-pct" class="text-[11px] text-[#636761] block">--%</span>
           </div>
-          <div class="grid grid-cols-3 gap-2.5 mt-3 tabular-nums">
-            <div class="rounded-xl bg-[#0b1220] border border-[#1e293b] p-3">
-              <span class="text-[11px] text-[#94a3b8] block">Motor</span>
-              <span id="modal-motor" class="text-lg font-bold text-[#38bdf8]">--</span>
-              <span id="modal-motor-pct" class="text-[11px] text-[#64748b] block">--%</span>
-            </div>
-            <div class="rounded-xl bg-[#0b1220] border border-[#1e293b] p-3">
-              <span class="text-[11px] text-[#94a3b8] block">Mobil</span>
-              <span id="modal-mobil" class="text-lg font-bold text-[#818cf8]">--</span>
-              <span id="modal-mobil-pct" class="text-[11px] text-[#64748b] block">--%</span>
-            </div>
-            <div class="rounded-xl bg-[#0b1220] border border-[#1e293b] p-3">
-              <span class="text-[11px] text-[#94a3b8] block">Besar</span>
-              <span id="modal-besar" class="text-lg font-bold text-[#2dd4bf]">--</span>
-              <span id="modal-besar-pct" class="text-[11px] text-[#64748b] block">--%</span>
-            </div>
+          <div class="px-3">
+            <span class="text-[11px] text-[#8B8F87] block">Mobil</span>
+            <span id="modal-mobil" class="text-lg font-bold text-[#334155]">--</span>
+            <span id="modal-mobil-pct" class="text-[11px] text-[#636761] block">--%</span>
+          </div>
+          <div class="pl-3">
+            <span class="text-[11px] text-[#8B8F87] block">Besar</span>
+            <span id="modal-besar" class="text-lg font-bold text-[#D97706]">--</span>
+            <span id="modal-besar-pct" class="text-[11px] text-[#636761] block">--%</span>
           </div>
         </div>
+      </div>
 
-        <div class="rounded-xl bg-[#0b1220] border border-[#1e293b] p-3.5 text-xs space-y-1.5">
-          <div class="flex justify-between gap-2">
-            <span class="text-[#64748b]">Sumber Data</span>
-            <span id="modal-source" class="text-[#cbd5e1] font-medium">--</span>
-          </div>
-          <div class="flex justify-between gap-2">
-            <span class="text-[#64748b]">Catatan Situasi</span>
-            <span id="modal-note" class="text-[#cbd5e1] text-right">--</span>
-          </div>
+      <div class="px-5 py-3.5 bg-[#FAFAF7] border-t border-[#ECEAE3] text-xs space-y-1.5">
+        <div class="flex justify-between gap-2">
+          <span class="text-[#8B8F87]">Sumber Data</span>
+          <span id="modal-source" class="text-[#181A18] font-medium">--</span>
+        </div>
+        <div class="flex justify-between gap-2">
+          <span class="text-[#8B8F87]">Catatan</span>
+          <span id="modal-note" class="text-[#636761] text-right">--</span>
         </div>
       </div>
     </div>
   </div>
 
-  <!-- ======================================================================
-       Toast Notification Container
-       ====================================================================== -->
-  <div id="toast-container" class="fixed bottom-20 md:bottom-5 right-3 sm:right-5 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none" aria-live="polite"></div>
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-20 md:bottom-5 right-4 sm:right-5 z-50 flex flex-col gap-2 max-w-xs w-full pointer-events-none" aria-live="polite"></div>
 
   <!-- Server-side safe camera config -->
   <script>
