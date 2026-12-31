@@ -22,7 +22,7 @@
     thresholds: { lancar_max: 18, padat_max: 32 },
   };
 
-  const REFRESH_INTERVAL = Number(CAMERA_CFG.refresh_interval_sec) || 8;
+  const REFRESH_INTERVAL = Number(CAMERA_CFG.refresh_interval_sec) || 10;
   const PER_PAGE = 10;
   const REDUCED_MOTION = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -291,6 +291,39 @@
     stopCanvasSimulation();
   }
 
+  function isYoloLoaded() {
+    return Boolean(CAMERA_CFG.yolo_status && CAMERA_CFG.yolo_status.loaded);
+  }
+
+  function syncOverlayButton() {
+    const btn = $('#btn-toggle-overlay');
+    const textEl = $('#overlay-btn-text');
+    if (!btn || !textEl) return;
+
+    if (state.cameraMode === 'simulation') {
+      // Simulasi canvas tetap bisa menampilkan kotak deteksi skematik
+      btn.disabled = false;
+      btn.classList.remove('is-waiting');
+      btn.setAttribute('aria-pressed', state.showOverlay ? 'true' : 'false');
+      textEl.textContent = state.showOverlay ? 'Box Deteksi: On' : 'Box Deteksi: Off';
+      return;
+    }
+
+    if (!isYoloLoaded()) {
+      // Model YOLO .pt belum tersedia -> tampilkan non-aktif yang jujur
+      btn.disabled = true;
+      btn.classList.add('is-waiting');
+      btn.setAttribute('aria-pressed', 'false');
+      textEl.textContent = 'Box: Menunggu YOLO';
+      return;
+    }
+
+    btn.disabled = false;
+    btn.classList.remove('is-waiting');
+    btn.setAttribute('aria-pressed', state.showOverlay ? 'true' : 'false');
+    textEl.textContent = state.showOverlay ? 'Box Deteksi: On' : 'Box Deteksi: Off';
+  }
+
   function startSimulationOrBackup({ preferMp4 = true } = {}) {
     hideAllMediaLayers();
     const video = $('#cctv-video');
@@ -298,6 +331,7 @@
 
     state.cameraMode = 'simulation';
     updateSegmentedThumb($('[data-segmented="camera-mode"]'), 'simulation');
+    syncOverlayButton();
 
     if (preferMp4 && CAMERA_CFG.has_fallback_video && video) {
       video.classList.remove('hidden');
@@ -318,17 +352,89 @@
     startCanvasSimulation();
   }
 
-  function refreshMjpegSource() {
+  function startMjpegFallback({ useOverlay = false } = {}) {
     const mjpeg = $('#cctv-mjpeg');
-    if (state.cameraMode !== 'live' || CAMERA_CFG.mode !== 'mjpeg' || !mjpeg) return;
-    const ov = state.showOverlay ? '1' : '0';
-    const yoloReady = Boolean(CAMERA_CFG.yolo_status && CAMERA_CFG.yolo_status.loaded);
-    const badgeLabel = yoloReady && state.showOverlay ? 'YOLO LIVE' : 'LIVE CCTV';
-    const desc = yoloReady && state.showOverlay
+    if (!CAMERA_CFG.mjpeg_url || !mjpeg) {
+      startSimulationOrBackup({ preferMp4: true });
+      return;
+    }
+    hideAllMediaLayers();
+    state.cameraMode = 'live';
+    updateSegmentedThumb($('[data-segmented="camera-mode"]'), 'live');
+    syncOverlayButton();
+
+    const yoloReady = isYoloLoaded();
+    const ov = yoloReady && useOverlay ? '1' : '0';
+    const badgeLabel = yoloReady && useOverlay ? 'YOLO LIVE' : 'LIVE CCTV';
+    const desc = yoloReady && useOverlay
       ? 'Live ATCS SP Lima + Deteksi YOLO'
-      : 'Live CCTV ATCS SP Lima';
+      : 'Live CCTV ATCS SP Lima (MJPEG)';
+
+    mjpeg.classList.remove('hidden');
     mjpeg.src = `${CAMERA_CFG.mjpeg_url}?overlay=${ov}&t=${Date.now()}`;
     setCameraBadge(badgeLabel, 'live', desc, true);
+    mjpeg.onerror = () => {
+      showToast('Stream CCTV sedang tidak tersedia, beralih ke Simulasi.', 'warning');
+      startSimulationOrBackup({ preferMp4: true });
+    };
+  }
+
+  function startHlsDirect() {
+    const video = $('#cctv-video');
+    if (!CAMERA_CFG.hls_url || !video) {
+      startMjpegFallback({ useOverlay: false });
+      return;
+    }
+
+    hideAllMediaLayers();
+    state.cameraMode = 'live';
+    updateSegmentedThumb($('[data-segmented="camera-mode"]'), 'live');
+    syncOverlayButton();
+
+    let fellBack = false;
+    let manifestLoaded = false;
+    const fallbackToMjpeg = () => {
+      if (fellBack) return;
+      fellBack = true;
+      if (manifestLoaded) {
+        showToast('HLS langsung terputus, beralih ke stream MJPEG.', 'info');
+      }
+      startMjpegFallback({ useOverlay: false });
+    };
+
+    if (window.Hls && window.Hls.isSupported()) {
+      video.classList.remove('hidden');
+      hlsInstance = new window.Hls({
+        lowLatencyMode: true,
+        maxBufferLength: 6,
+        maxMaxBufferLength: 12,
+        liveSyncDurationCount: 2,
+      });
+      hlsInstance.loadSource(CAMERA_CFG.hls_url);
+      hlsInstance.attachMedia(video);
+      hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
+        manifestLoaded = true;
+        video.play().catch(() => {});
+        setCameraBadge('LIVE CCTV', 'live', 'Live CCTV ATCS SP Lima (HLS)', true);
+      });
+      hlsInstance.on(window.Hls.Events.ERROR, (_, data) => {
+        if (data && data.fatal) {
+          fallbackToMjpeg();
+        }
+      });
+      return;
+    }
+
+    if (video.canPlayType('application/vnd.apple.mpegurl')) {
+      video.classList.remove('hidden');
+      video.src = CAMERA_CFG.hls_url;
+      video.play().catch(() => {});
+      setCameraBadge('LIVE CCTV', 'live', 'Live CCTV ATCS SP Lima (HLS)', true);
+      video.onerror = fallbackToMjpeg;
+      return;
+    }
+
+    fallbackToMjpeg();
   }
 
   function activateCameraMode(mode, { userInitiated = false } = {}) {
@@ -337,7 +443,7 @@
       return;
     }
 
-    if (!CAMERA_CFG.has_live_source) {
+    if (!CAMERA_CFG.has_live_source && !CAMERA_CFG.hls_url && !CAMERA_CFG.mjpeg_url) {
       startSimulationOrBackup({ preferMp4: true });
       if (userInitiated) {
         showToast('URL ATCS live belum dikonfigurasi. Tetap di mode Simulasi.', 'info');
@@ -345,43 +451,22 @@
       return;
     }
 
-    hideAllMediaLayers();
-    state.cameraMode = 'live';
-    updateSegmentedThumb($('[data-segmented="camera-mode"]'), 'live');
-
+    const yoloReady = isYoloLoaded();
     const cfgMode = CAMERA_CFG.mode;
-    const video = $('#cctv-video');
-    const yt = $('#cctv-youtube');
-    const mjpeg = $('#cctv-mjpeg');
 
-    if (cfgMode === 'hls' && CAMERA_CFG.hls_url) {
-      if (window.Hls && window.Hls.isSupported()) {
-        video.classList.remove('hidden');
-        hlsInstance = new window.Hls({ lowLatencyMode: true });
-        hlsInstance.loadSource(CAMERA_CFG.hls_url);
-        hlsInstance.attachMedia(video);
-        hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
-          video.play().catch(() => {});
-          setCameraBadge('Live', 'live', 'Live HLS (.m3u8)', true);
-        });
-        hlsInstance.on(window.Hls.Events.ERROR, (_, data) => {
-          if (data && data.fatal) {
-            showToast('Stream HLS tidak tersedia, beralih ke Simulasi.', 'warning');
-            startSimulationOrBackup({ preferMp4: true });
-          }
-        });
-        return;
-      } else if (video.canPlayType('application/vnd.apple.mpegurl')) {
-        video.classList.remove('hidden');
-        video.src = CAMERA_CFG.hls_url;
-        video.play().catch(() => {});
-        setCameraBadge('Live', 'live', 'Live HLS', true);
-        video.onerror = () => startSimulationOrBackup({ preferMp4: true });
-        return;
-      }
+    // Jika model YOLO sudah aktif & Box Deteksi ON -> gunakan /video_feed?overlay=1
+    if (yoloReady && state.showOverlay && CAMERA_CFG.mjpeg_url) {
+      startMjpegFallback({ useOverlay: true });
+      return;
     }
 
+    // Mode YouTube eksplisit
     if (cfgMode === 'youtube' && CAMERA_CFG.youtube_url) {
+      hideAllMediaLayers();
+      state.cameraMode = 'live';
+      updateSegmentedThumb($('[data-segmented="camera-mode"]'), 'live');
+      syncOverlayButton();
+      const yt = $('#cctv-youtube');
       let url = CAMERA_CFG.youtube_url;
       const sep = url.includes('?') ? '&' : '?';
       if (!url.includes('autoplay=')) {
@@ -389,28 +474,24 @@
       }
       yt.src = url;
       yt.classList.remove('hidden');
-      setCameraBadge('Live', 'live', 'Live YouTube', true);
+      setCameraBadge('LIVE CCTV', 'live', 'Live YouTube', true);
       return;
     }
 
+    // Mode MJPEG eksplisit (di-set lewat env STREAM_MODE=mjpeg)
     if (cfgMode === 'mjpeg' && CAMERA_CFG.mjpeg_url) {
-      mjpeg.classList.remove('hidden');
-      const ov = state.showOverlay ? '1' : '0';
-      const yoloReady = Boolean(CAMERA_CFG.yolo_status && CAMERA_CFG.yolo_status.loaded);
-      const badgeLabel = yoloReady && state.showOverlay ? 'YOLO LIVE' : 'LIVE CCTV';
-      const desc = yoloReady && state.showOverlay
-        ? 'Live ATCS SP Lima + Deteksi YOLO'
-        : 'Live CCTV ATCS SP Lima';
-      mjpeg.src = `${CAMERA_CFG.mjpeg_url}?overlay=${ov}&t=${Date.now()}`;
-      setCameraBadge(badgeLabel, 'live', desc, true);
-      mjpeg.onerror = () => {
-        showToast('Stream CCTV sedang tidak tersedia, beralih ke Simulasi.', 'warning');
-        startSimulationOrBackup({ preferMp4: true });
-      };
+      startMjpegFallback({ useOverlay: yoloReady && state.showOverlay });
       return;
     }
 
-    startSimulationOrBackup({ preferMp4: true });
+    // Default saat YOLO belum siap / Box Deteksi Off:
+    // putar HLS (index.m3u8) langsung via hls.js, fallback otomatis ke /video_feed MJPEG.
+    if (CAMERA_CFG.hls_url) {
+      startHlsDirect();
+      return;
+    }
+
+    startMjpegFallback({ useOverlay: false });
   }
 
   // =========================================================================
@@ -1575,12 +1656,16 @@
       });
     });
 
-    // Box Deteksi toggle (On / Off)
-    $('#btn-toggle-overlay')?.addEventListener('click', (e) => {
+    // Box Deteksi toggle (aktif hanya bila simulasi atau model YOLO sudah tersedia)
+    $('#btn-toggle-overlay')?.addEventListener('click', () => {
+      if (state.cameraMode === 'live' && !isYoloLoaded()) {
+        return;
+      }
       state.showOverlay = !state.showOverlay;
-      e.currentTarget.setAttribute('aria-pressed', state.showOverlay ? 'true' : 'false');
-      $('#overlay-state-label').textContent = state.showOverlay ? 'On' : 'Off';
-      refreshMjpegSource();
+      syncOverlayButton();
+      if (state.cameraMode === 'live' && isYoloLoaded()) {
+        activateCameraMode('live', { userInitiated: true });
+      }
     });
 
     // Info Kamera drawer

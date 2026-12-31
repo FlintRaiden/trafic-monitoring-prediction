@@ -98,8 +98,8 @@ class Config:
     )
     DATABASE_URL: str = os.getenv("DATABASE_URL", "")
 
-    # Polling frontend (5-10 detik)
-    REFRESH_INTERVAL_SEC: int = int(os.getenv("REFRESH_INTERVAL_SEC", "8"))
+    # Polling frontend (10 detik agar server lokal ringan)
+    REFRESH_INTERVAL_SEC: int = int(os.getenv("REFRESH_INTERVAL_SEC", "10"))
 
     # Agregasi per menit & horizon prediksi (menit)
     AGGREGATION_INTERVAL_SEC: int = int(os.getenv("AGGREGATION_INTERVAL_SEC", "60"))
@@ -125,10 +125,10 @@ class Config:
     CAMERA_YOUTUBE_URL: str = os.getenv("CAMERA_YOUTUBE_URL", "")
     CAMERA_MJPEG_SOURCE: str = os.getenv("CAMERA_MJPEG_SOURCE", "")
 
-    # Pengaturan ringan encoding MJPEG
-    MJPEG_MAX_WIDTH: int = int(os.getenv("MJPEG_MAX_WIDTH", "960"))
-    MJPEG_JPEG_QUALITY: int = int(os.getenv("MJPEG_JPEG_QUALITY", "75"))
-    MJPEG_TARGET_FPS: int = int(os.getenv("MJPEG_TARGET_FPS", "14"))
+    # Pengaturan ringan encoding MJPEG fallback (max lebar 640px, JPEG quality 65)
+    MJPEG_MAX_WIDTH: int = int(os.getenv("MJPEG_MAX_WIDTH", "640"))
+    MJPEG_JPEG_QUALITY: int = int(os.getenv("MJPEG_JPEG_QUALITY", "65"))
+    MJPEG_TARGET_FPS: int = int(os.getenv("MJPEG_TARGET_FPS", "12"))
 
     # Rekaman lokal cadangan (relatif terhadap static/)
     FALLBACK_VIDEO_REL: str = "videos/asia_afrika_sample.mp4"
@@ -210,13 +210,15 @@ def get_public_camera_config() -> dict:
         active_url = safe_youtube_url
         effective_mode = "youtube" if active_url else "fallback"
     elif mode == "auto":
-        # Prioritaskan backend OpenCV /video_feed agar bebas masalah CORS di browser
-        if has_mjpeg_source:
-            active_url = "/video_feed"
-            effective_mode = "mjpeg"
-        elif safe_hls_url:
+        # Prioritaskan HLS (index.m3u8 via hls.js) karena decoding browser jauh lebih ringan;
+        # frontend otomatis fallback ke /video_feed (MJPEG) bila HLS gagal/CORS,
+        # atau memakai /video_feed saat model YOLO tersedia & Box Deteksi aktif.
+        if safe_hls_url:
             active_url = safe_hls_url
             effective_mode = "hls"
+        elif has_mjpeg_source:
+            active_url = "/video_feed"
+            effective_mode = "mjpeg"
         elif safe_youtube_url:
             active_url = safe_youtube_url
             effective_mode = "youtube"

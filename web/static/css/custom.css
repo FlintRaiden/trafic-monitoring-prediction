@@ -388,6 +388,14 @@ select:focus-visible,
   border-color: var(--accent);
   color: var(--accent);
 }
+.overlay-toggle-btn:disabled,
+.overlay-toggle-btn.is-waiting {
+  background-color: var(--surface-subtle);
+  border-color: var(--border);
+  color: var(--text-secondary);
+  cursor: not-allowed;
+  opacity: 0.78;
+}
 
 /* Collapsible camera info drawer */
 .collapse-panel {

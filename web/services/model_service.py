@@ -146,12 +146,17 @@ def predict_traffic(horizon: int = 5) -> dict[str, Any]:
     step_minutes = list(range(5, horizon_min + 1, 5))
 
     recent = get_recent_records(limit=180)
+    now_dt = datetime.now().replace(second=0, microsecond=0)
     if recent:
         last_record = recent[-1]
-        base_dt = datetime.strptime(last_record["timestamp"], "%Y-%m-%d %H:%M:%S")
+        db_dt = datetime.strptime(last_record["timestamp"], "%Y-%m-%d %H:%M:%S")
+        # Saat masih memakai data seeder dummy (simulasi), selaraskan acuan waktu
+        # prediksi ke waktu saat ini agar jam proyeksi selalu relevan real-time.
+        is_dummy = last_record.get("source") in {"simulasi", "seed_dummy", "empty"}
+        base_dt = now_dt if is_dummy else db_dt
         current_total = int(last_record["total"])
     else:
-        base_dt = datetime.now().replace(second=0, microsecond=0)
+        base_dt = now_dt
         current_total = 0
 
     # Proporsi 4 kelas YOLO dari 30 menit terakhir

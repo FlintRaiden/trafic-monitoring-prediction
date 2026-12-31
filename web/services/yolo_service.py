@@ -166,6 +166,7 @@ class LiveCameraReader:
         self._cv2: Any | None = None
         self._lock = threading.Lock()
         self._latest_frame: Any | None = None
+        self._frame_id: int = 0
         self._latest_ts: float = 0.0
         self._fps: float = 0.0
         self._running = False
@@ -193,6 +194,7 @@ class LiveCameraReader:
             if ok and first_frame is not None:
                 with self._lock:
                     self._latest_frame = first_frame
+                    self._frame_id += 1
                     self._latest_ts = time.perf_counter()
         except Exception:
             pass
@@ -219,6 +221,13 @@ class LiveCameraReader:
     def get_latest_frame(self) -> Any | None:
         with self._lock:
             return self._latest_frame.copy() if self._latest_frame is not None else None
+
+    def get_latest_frame_with_id(self) -> tuple[Any | None, int]:
+        """Kembalikan (frame_copy, frame_id) agar encoder MJPEG tidak mengirim duplikat."""
+        with self._lock:
+            if self._latest_frame is None:
+                return None, self._frame_id
+            return self._latest_frame.copy(), self._frame_id
 
     def _reader_loop(self) -> None:
         consecutive_failures = 0
@@ -259,6 +268,7 @@ class LiveCameraReader:
 
             with self._lock:
                 self._latest_frame = frame
+                self._frame_id += 1
                 self._latest_ts = now_ts
                 self._fps = (
                     0.85 * self._fps + 0.15 * inst_fps if self._fps > 0 else inst_fps
@@ -449,12 +459,15 @@ def generate_mjpeg_from_reader(
     encode_params = [int(cv2.IMWRITE_JPEG_QUALITY), jpeg_quality]
 
     try:
+        last_sent_id = -1
         while reader.is_opened():
             loop_start = time.perf_counter()
-            frame = reader.get_latest_frame()
-            if frame is None:
-                time.sleep(0.05)
+            frame, frame_id = reader.get_latest_frame_with_id()
+            # Lewati frame duplikat agar tidak memboroskan CPU & bandwidth
+            if frame is None or frame_id == last_sent_id:
+                time.sleep(0.025)
                 continue
+            last_sent_id = frame_id
 
             frame = _resize_for_mjpeg(frame, cv2, max_width)
             if overlay and model is not None:
