@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="id">
+<html lang="id" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -10,7 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link
-    href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap"
+    href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
     rel="stylesheet"
   />
 
@@ -31,7 +31,7 @@
             tealHover: '#115E59',
           },
           fontFamily: {
-            sans: ['"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
+            sans: ['Poppins', '"Plus Jakarta Sans"', 'system-ui', 'sans-serif'],
           },
         },
       },
@@ -40,22 +40,37 @@
 
   <!-- Custom Warm Daylight Civic CSS -->
   <link rel="stylesheet" href="{{ url_for('static', filename='css/custom.css') }}" />
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/theme.css') }}" />
+  <script>try{var t=localStorage.getItem('tm-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script>
 
   <!-- Chart.js & hls.js CDN -->
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js" defer></script>
   <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.15/dist/hls.min.js" defer></script>
 </head>
-<body class="bg-[#F6F5F1] text-[#181A18] min-h-screen antialiased">
+<body class="bg-[var(--bg)] text-[var(--text-primary)] min-h-screen antialiased">
 
+  <aside id="ux-sidebar" class="ux-sidebar" aria-label="Menu utama">
+    <div class="ux-brand">TRAFFIC<small>Asia Afrika · Bandung</small></div>
+    <nav>
+      <a href="#section-live" data-side="section-live" class="ux-nav is-active" style="--d:120ms"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 11l9-8 9 8M5 10v10h14V10"/></svg><span>Dashboard</span></a>
+      <a href="#section-prediksi" data-side="section-prediksi" class="ux-nav" style="--d:190ms"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg><span>Prediksi</span></a>
+      <a href="#section-grafik" data-side="section-grafik" class="ux-nav" style="--d:260ms"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Grafik</span></a>
+      <a href="#section-riwayat" data-side="section-riwayat" class="ux-nav" style="--d:330ms"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h10"/></svg><span>Riwayat</span></a>
+    </nav>
+    <p class="ux-side-foot">YOLO + XGBoost</p>
+  </aside>
+
+  <div class="ux-shell">
   <!-- ======================================================================
        Sticky Header (Clean solid warm alabaster, thin bottom border)
        ====================================================================== -->
-  <header class="sticky top-0 z-40 bg-[#F6F5F1] border-b border-[#E4E2DA]">
+  <header class="sticky top-0 z-40 bg-[var(--bg)] border-b border-[var(--border)]">
     <div class="max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8">
       <div class="flex flex-wrap items-center justify-between gap-3 py-3">
-        <!-- Editorial Title -->
+        <button id="ux-menu" type="button" class="ux-icon-btn" aria-label="Buka atau tutup menu"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 7h16M4 12h10M4 17h16"/></svg></button>
+          <!-- Editorial Title -->
         <div class="flex items-center gap-3 min-w-0">
-          <div class="w-9 h-9 rounded-lg bg-[#0F766E] flex items-center justify-center shrink-0 text-white" aria-hidden="true">
+          <div class="w-9 h-9 rounded-lg bg-[var(--accent)] flex items-center justify-center shrink-0 text-white" aria-hidden="true">
             <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
               <path d="M4 19L10 5"></path>
               <path d="M20 19L14 5"></path>
@@ -64,12 +79,12 @@
             </svg>
           </div>
           <div class="min-w-0">
-            <h1 class="text-base sm:text-lg font-bold tracking-tight text-[#181A18] truncate leading-tight">
-              Traffic Monitor <span class="text-[#636761] font-medium hidden sm:inline">— Simpang Lima, Jl. Asia Afrika</span>
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-[var(--text-primary)] truncate leading-tight">
+              Traffic Monitor <span class="text-[var(--text-secondary)] font-medium hidden sm:inline">— Simpang Lima, Jl. Asia Afrika</span>
             </h1>
-            <p class="text-xs text-[#636761] truncate leading-tight mt-0.5">
+            <p class="text-xs text-[var(--text-secondary)] truncate leading-tight mt-0.5">
               <span class="sm:hidden">Simpang Lima, Bandung · </span>
-              YOLO + XGBoost · Update <span id="last-updated-text" class="tabular-nums font-medium text-[#181A18]">--:--:--</span>
+              YOLO + XGBoost · Update <span id="last-updated-text" class="tabular-nums font-medium text-[var(--text-primary)]">--:--:--</span>
             </p>
           </div>
         </div>
@@ -80,14 +95,14 @@
           <input
             id="date-picker"
             type="date"
-            class="touch-target h-9 px-2.5 sm:px-3 rounded-lg bg-white border border-[#E4E2DA] hover:border-[#D3D0C6] text-xs sm:text-sm text-[#181A18] tabular-nums transition-colors cursor-pointer max-w-[140px] sm:max-w-none"
+            class="touch-target h-9 px-2.5 sm:px-3 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs sm:text-sm text-[var(--text-primary)] tabular-nums transition-colors cursor-pointer max-w-[140px] sm:max-w-none"
             aria-label="Filter tanggal"
           />
 
           <button
             id="btn-toggle-auto"
             type="button"
-            class="touch-target h-9 px-2.5 sm:px-3 rounded-lg bg-white border border-[#E4E2DA] hover:border-[#D3D0C6] text-xs font-medium text-[#636761] hover:text-[#181A18] flex items-center gap-1.5 transition-colors"
+            class="touch-target h-9 px-2.5 sm:px-3 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] text-xs font-medium text-[var(--text-secondary)] hover:text-[var(--text-primary)] flex items-center gap-1.5 transition-colors"
             aria-label="Jeda atau lanjutkan auto-refresh"
             title="Jeda / Lanjutkan auto-refresh"
           >
@@ -98,13 +113,18 @@
             <svg id="icon-auto-play" class="w-3.5 h-3.5 shrink-0 hidden" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
               <path d="M8 5v14l11-7z"></path>
             </svg>
-            <span id="countdown-label" class="tabular-nums font-semibold text-[#0F766E]">{{ refresh_interval }}s</span>
+            <span id="countdown-label" class="tabular-nums font-semibold text-[var(--accent)]">{{ refresh_interval }}s</span>
+          </button>
+
+          <button id="ux-theme" type="button" class="ux-icon-btn" aria-label="Ganti mode gelap atau terang" title="Mode gelap / terang">
+            <svg class="ux-moon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21 13A9 9 0 1 1 11 3a7 7 0 0 0 10 10z"/></svg>
+            <svg class="ux-sun" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M5 5l1.5 1.5M17.5 17.5L19 19M5 19l1.5-1.5M17.5 6.5L19 5"/></svg>
           </button>
 
           <button
             id="btn-refresh"
             type="button"
-            class="touch-target h-9 px-3.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-colors"
+            class="touch-target h-9 px-3.5 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-white text-xs sm:text-sm font-semibold flex items-center gap-1.5 transition-colors"
             aria-label="Muat ulang data sekarang"
           >
             <svg id="icon-refresh" class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -122,14 +142,14 @@
        Non-blocking Error Banner
        ====================================================================== -->
   <div id="error-banner" class="hidden max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 pt-4" role="alert">
-    <div class="rounded-xl bg-[#FEE2E2] border border-[#FCA5A5] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+    <div class="rounded-xl bg-[var(--status-heavy-bg)] border border-[var(--emergency-border)] px-4 py-3 flex flex-wrap items-center justify-between gap-3">
       <div class="flex items-center gap-2.5 min-w-0">
-        <svg class="w-4 h-4 text-[#DC2626] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <svg class="w-4 h-4 text-[var(--status-heavy-text)] shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <circle cx="12" cy="12" r="10"></circle>
           <line x1="12" y1="8" x2="12" y2="12"></line>
           <line x1="12" y1="16" x2="12.01" y2="16"></line>
         </svg>
-        <p id="error-banner-text" class="text-xs sm:text-sm text-[#991B1B]">
+        <p id="error-banner-text" class="text-xs sm:text-sm text-[var(--emergency-text)]">
           Gagal terhubung ke server. Menampilkan data terakhir yang tersimpan.
         </p>
       </div>
@@ -137,14 +157,14 @@
         <button
           id="btn-retry-api"
           type="button"
-          class="px-3 py-1.5 rounded-lg bg-white border border-[#FCA5A5] hover:bg-[#FEF2F2] text-xs font-semibold text-[#B91C1C] transition-colors"
+          class="px-3 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--emergency-border)] hover:bg-[var(--status-heavy-bg)] text-xs font-semibold text-[var(--status-heavy-text)] transition-colors"
         >
           Coba Lagi
         </button>
         <button
           id="btn-dismiss-error"
           type="button"
-          class="p-1.5 rounded-lg text-[#B91C1C] hover:bg-[#FECACA] transition-colors"
+          class="p-1.5 rounded-lg text-[var(--status-heavy-text)] hover:bg-[var(--status-heavy-bg)] transition-colors"
           aria-label="Tutup pesan error"
         >
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -161,30 +181,216 @@
        ====================================================================== -->
   <main class="main-container max-w-[1440px] mx-auto px-4 sm:px-6 lg:px-8 py-5 sm:py-6 space-y-5 sm:space-y-6">
 
-    <!-- ROW 1: Live Feed (8 cols) + Ringkasan & Prediksi XGBoost (4 cols) -->
-    <section id="section-live" class="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
+    <div class="ux-welcome ux-in" style="--d:60ms">
+      <h2><span id="ux-greeting">Selamat datang</span>, <span>Operator</span></h2>
+      <span id="ux-sim-chip" class="ux-sim-chip hidden">Data riwayat &amp; prediksi masih simulasi</span>
+    </div>
 
+    <section id="section-live" class="ux-grid">
+      <div class="ux-side">
+        <div class="tm-card overflow-hidden ux-in" style="--d:120ms">
+          <div class="ux-ring-wrap">
+            <svg class="ux-ring" viewBox="0 0 120 120" aria-hidden="true">
+              <defs><linearGradient id="uxGrad" x1="0" y1="0" x2="1" y2="1">
+                <stop offset="0" stop-color="#2dd4bf"/><stop offset="1" stop-color="#3b82f6"/></linearGradient></defs>
+              <circle class="ux-ring-track" cx="60" cy="60" r="50"/>
+              <circle id="ux-ring-value" class="ux-ring-value" cx="60" cy="60" r="50" pathLength="100"/>
+            </svg>
+            <div class="ux-ring-center"><strong id="ux-ring-pct">0%</strong><small>dari batas Macet</small></div>
+          </div>
+          <div class="text-center pb-4 px-4">
+            <span id="kpi-status-badge" class="status-badge status-neutral shrink-0 mt-0.5">--</span>
+            <p class="text-xs text-[var(--text-secondary)] mt-2">Batas Macet: {{ camera_config.thresholds.high_max }} kend/15 mnt</p>
+          </div>
+          <!-- Clean 2x2 / 4-col strip separated by hairline borders (no nested rounded cards) -->
+          <div class="border-t border-[var(--track)] ux-classes" aria-label="Rincian 4 kelas deteksi YOLO">
+            <button
+              type="button"
+              data-highlight-series="motor"
+              class="kpi-strip-btn touch-target px-3.5 py-3 text-left border-b border-r border-[var(--track)]"
+              style="--cat-color: #0F766E;"
+              title="Klik untuk menyorot seri Motor di grafik"
+            >
+              <span class="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                <span class="w-2 h-2 rounded-full bg-[var(--accent)] shrink-0"></span> Motor
+              </span>
+              <span class="flex items-baseline justify-between gap-1 mt-1 tabular-nums">
+                <span id="kpi-motor" class="text-lg font-bold text-[var(--text-primary)] leading-tight">
+                  <span class="skeleton inline-block w-8 h-5"></span>
+                </span>
+                <span id="kpi-motor-share" class="text-[11px] text-[var(--text-secondary)]">--%</span>
+              </span>
+              <span class="ux-bar"><i data-bar="motor"></i></span>
+            </button>
+
+            <button
+              type="button"
+              data-highlight-series="mobil"
+              class="kpi-strip-btn touch-target px-3.5 py-3 text-left border-b border-[var(--track)] sm:border-r lg:border-r-0"
+              style="--cat-color: #334155;"
+              title="Klik untuk menyorot seri Mobil di grafik"
+            >
+              <span class="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                <span class="w-2 h-2 rounded-full bg-[var(--series-mobil)] shrink-0"></span> Mobil
+              </span>
+              <span class="flex items-baseline justify-between gap-1 mt-1 tabular-nums">
+                <span id="kpi-mobil" class="text-lg font-bold text-[var(--text-primary)] leading-tight">
+                  <span class="skeleton inline-block w-8 h-5"></span>
+                </span>
+                <span id="kpi-mobil-share" class="text-[11px] text-[var(--text-secondary)]">--%</span>
+              </span>
+              <span class="ux-bar"><i data-bar="mobil"></i></span>
+            </button>
+
+            <button
+              type="button"
+              data-highlight-series="bus"
+              class="kpi-strip-btn touch-target px-3.5 py-3 text-left border-r border-[var(--track)] sm:border-b lg:border-b-0"
+              style="--cat-color: #D97706;"
+              title="Klik untuk menyorot seri Bus di grafik"
+            >
+              <span class="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                <span class="w-2 h-2 rounded-full bg-[var(--series-bus)] shrink-0"></span> Bus
+              </span>
+              <span class="flex items-baseline justify-between gap-1 mt-1 tabular-nums">
+                <span id="kpi-bus" class="text-lg font-bold text-[var(--text-primary)] leading-tight">
+                  <span class="skeleton inline-block w-7 h-5"></span>
+                </span>
+                <span id="kpi-bus-share" class="text-[11px] text-[var(--text-secondary)]">--%</span>
+              </span>
+              <span class="ux-bar"><i data-bar="bus"></i></span>
+            </button>
+
+            <button
+              type="button"
+              data-highlight-series="truk"
+              class="kpi-strip-btn touch-target px-3.5 py-3 text-left sm:border-b lg:border-b-0 border-[var(--track)]"
+              style="--cat-color: #7C2D12;"
+              title="Klik untuk menyorot seri Truk di grafik"
+            >
+              <span class="flex items-center gap-1.5 text-[11px] font-medium text-[var(--text-secondary)]">
+                <span class="w-2 h-2 rounded-full bg-[var(--series-truk)] shrink-0"></span> Truk
+              </span>
+              <span class="flex items-baseline justify-between gap-1 mt-1 tabular-nums">
+                <span id="kpi-truk" class="text-lg font-bold text-[var(--text-primary)] leading-tight">
+                  <span class="skeleton inline-block w-7 h-5"></span>
+                </span>
+                <span id="kpi-truk-share" class="text-[11px] text-[var(--text-secondary)]">--%</span>
+              </span>
+              <span class="ux-bar"><i data-bar="truk"></i></span>
+            </button>
+          </div>
+          <div class="px-4 py-1.5 bg-[var(--surface-subtle)] border-t border-[var(--track)] flex items-center justify-between text-[11px] text-[var(--text-secondary)]">
+            <span>Ambulance: <strong id="kpi-ambulance-count" class="tabular-nums text-[var(--text-primary)]">0</strong></span>
+            <button id="btn-clear-highlight" type="button" class="hidden text-[var(--accent)] font-semibold hover:underline">Reset filter</button>
+          </div>
+        </div>
+        <!-- Card 2: Prediksi Kepadatan Jangka Pendek (+5 / +10 / +15 Menit) -->
+        <div id="section-prediksi" class="tm-card overflow-hidden ux-in">
+          <div class="p-5 pb-4">
+            <div class="flex items-baseline justify-between gap-2 mb-3.5">
+              <h2 class="text-xs font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">Prediksi Kepadatan</h2>
+              <span id="predict-model-label" class="text-[11px] font-medium text-[var(--text-secondary)] truncate">Baseline</span>
+            </div>
+
+            <!-- Segmented Control (+15 / +30 / +60 Menit) -->
+            <div class="segmented-group w-full" data-segmented="predict-horizon" role="group" aria-label="Pilih rentang prediksi menit">
+              <span class="segmented-thumb" aria-hidden="true"></span>
+              <button type="button" data-value="15" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="true">+15 Mnt</button>
+              <button type="button" data-value="30" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="false">+30 Mnt</button>
+              <button type="button" data-value="60" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="false">+60 Mnt</button>
+            </div>
+          </div>
+
+          <!-- Prediction Metric Area (hairline divider, zero nested boxes) -->
+          <div class="px-5 py-4 border-t border-[var(--track)]">
+            <div class="flex items-start justify-between gap-3">
+              <div>
+                <p class="text-xs text-[var(--text-secondary)]">
+                  Pukul <span id="pred-target-time" class="font-semibold text-[var(--text-primary)] tabular-nums">--:--</span>
+                </p>
+                <div class="flex items-baseline gap-2 mt-1">
+                  <span id="pred-total" class="text-4xl font-bold tracking-tight text-[var(--text-primary)] tabular-nums leading-none">
+                    <span class="skeleton inline-block w-16 h-9 align-middle"></span>
+                  </span>
+                  <span class="text-xs text-[var(--text-secondary)]">kend/15 mnt</span>
+                </div>
+              </div>
+              <span id="pred-status-badge" class="status-badge status-neutral shrink-0 mt-1">--</span>
+            </div>
+
+            <div class="mt-3 flex items-center gap-2 text-xs text-[var(--text-secondary)] tabular-nums">
+              <span id="pred-delta" class="font-semibold text-[var(--text-primary)]">--</span>
+              <span class="text-[var(--border-strong)]">·</span>
+              <span>Keyakinan <strong id="pred-confidence" class="text-[var(--accent)] font-semibold">--%</strong></span>
+            </div>
+          </div>
+
+          <!-- 4-Class Breakdown Row -->
+          <div class="px-5 py-3.5 border-t border-[var(--track)] grid grid-cols-4 gap-2 tabular-nums">
+            <div>
+              <span class="text-[11px] text-[var(--text-tertiary)] block">Motor</span>
+              <span id="pred-motor" class="text-sm font-bold text-[var(--accent)]">--</span>
+            </div>
+            <div>
+              <span class="text-[11px] text-[var(--text-tertiary)] block">Mobil</span>
+              <span id="pred-mobil" class="text-sm font-bold text-[var(--series-mobil)]">--</span>
+            </div>
+            <div>
+              <span class="text-[11px] text-[var(--text-tertiary)] block">Bus</span>
+              <span id="pred-bus" class="text-sm font-bold text-[var(--series-bus)]">--</span>
+            </div>
+            <div>
+              <span class="text-[11px] text-[var(--text-tertiary)] block">Truk</span>
+              <span id="pred-truk" class="text-sm font-bold text-[var(--series-truk)]">--</span>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="ux-content">
+        <div class="ux-tiles">
+          <div class="tm-card ux-tile ux-in" style="--d:160ms">
+            <span class="ux-tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 17h14M6 17l1.5-6h9L18 17M7 17v2M17 17v2"/></svg></span>
+            <p class="text-xs text-[var(--text-secondary)]">Volume saat ini</p>
+            <div class="ux-tile-value"><span id="kpi-total" class="text-4xl font-bold tracking-tight text-[var(--text-primary)] tabular-nums leading-none">
+                    <span class="skeleton inline-block w-20 h-9 align-middle"></span>
+                  </span> <em>kend/15 mnt</em></div>
+            <div class="text-xs text-[var(--text-secondary)] tabular-nums flex items-center gap-1.5 min-w-0"><span id="kpi-delta" class="font-semibold text-[var(--text-secondary)]">--</span><span>dari slot sebelumnya</span></div>
+          </div>
+          <div class="tm-card ux-tile ux-in" style="--d:230ms">
+            <span class="ux-tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 17l6-6 4 4 8-8M15 7h6v6"/></svg></span>
+            <p class="text-xs text-[var(--text-secondary)]">Prediksi <span id="ux-pred-horizon">+15 mnt</span></p>
+            <div class="ux-tile-value"><span id="ux-pred-total">--</span> <em>kend/15 mnt</em></div>
+            <div class="text-xs text-[var(--text-secondary)] tabular-nums flex items-center gap-1.5 min-w-0"><span id="ux-pred-label" class="font-semibold">--</span><span>pukul <span id="ux-pred-time">--:--</span></span></div>
+          </div>
+          <div class="tm-card ux-tile ux-in" style="--d:300ms">
+            <span class="ux-tile-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg></span>
+            <p class="text-xs text-[var(--text-secondary)]">Rata-rata hari ini</p>
+            <div class="ux-tile-value"><span id="ux-avg">--</span> <em>kend/15 mnt</em></div>
+            <div class="text-xs text-[var(--text-secondary)] tabular-nums flex items-center gap-1.5 min-w-0"><span>Tertinggi <strong id="ux-max">--</strong></span><span id="kpi-subtitle" class="hidden">Rata-rata hari ini: --</span></div>
+          </div>
+        </div>
       <!-- Camera Feed Card -->
-      <div class="lg:col-span-8 tm-card overflow-hidden reveal reveal-d1">
+      <div class="tm-card overflow-hidden ux-in">
         <!-- Card Header (Clean single source badge) -->
-        <div class="px-4 sm:px-5 py-3.5 border-b border-[#ECEAE3] flex items-center justify-between gap-3">
+        <div class="px-4 sm:px-5 py-3.5 border-b border-[var(--track)] flex items-center justify-between gap-3">
           <div class="min-w-0">
-            <h2 class="text-sm sm:text-[15px] font-semibold text-[#181A18] truncate">
+            <h2 class="text-sm sm:text-[15px] font-semibold text-[var(--text-primary)] truncate">
               {{ camera_config.camera_info.name }}
             </h2>
-            <p class="text-xs text-[#636761] truncate mt-0.5">
+            <p class="text-xs text-[var(--text-secondary)] truncate mt-0.5">
               {{ camera_config.camera_info.id }} · {{ camera_config.camera_info.direction }}
             </p>
           </div>
           <!-- Single unambiguous source status badge -->
           <span id="stream-mode-badge" class="status-badge status-neutral shrink-0">
-            <span id="stream-mode-dot" class="live-dot bg-[#0F766E] text-[#0F766E]"></span>
+            <span id="stream-mode-dot" class="live-dot bg-[var(--accent)] text-[var(--accent)]"></span>
             <span id="stream-mode-label">Simulasi</span>
           </span>
         </div>
 
         <!-- 16:9 Clean Viewport (object-contain so Dishub timestamp & edges are never cropped) -->
-        <div id="camera-stage" class="camera-stage relative aspect-video w-full bg-[#1C2024] overflow-hidden">
+        <div id="camera-stage" class="camera-stage relative aspect-video w-full bg-[var(--stage)] overflow-hidden">
           <!-- HLS fMP4 Proxy / Local MP4 Fallback -->
           <video
             id="cctv-video"
@@ -221,26 +427,26 @@
         </div>
 
           <!-- Slim Status Bar Directly Below Video (never covers native Dishub timestamp) -->
-        <div class="px-4 sm:px-5 py-2 bg-white border-t border-[#ECEAE3] flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span class="text-[#636761] tabular-nums flex items-center gap-1.5 truncate">
-            <span class="w-1.5 h-1.5 rounded-full bg-[#6E726B] shrink-0" aria-hidden="true"></span>
+        <div class="px-4 sm:px-5 py-2 bg-[var(--surface)] border-t border-[var(--track)] flex flex-wrap items-center justify-between gap-2 text-xs">
+          <span class="text-[var(--text-secondary)] tabular-nums flex items-center gap-1.5 truncate">
+            <span class="w-1.5 h-1.5 rounded-full bg-[var(--text-tertiary)] shrink-0" aria-hidden="true"></span>
             <span id="hud-clock">--:--:-- WIB</span>
           </span>
           <div class="flex items-center gap-2 shrink-0">
             <!-- Emergency Ambulance Alert Badge (only shown when ambulance > 0) -->
             <span id="ambulance-alert-badge" class="hidden status-badge ambulance-alert text-[11px] py-1 px-2.5" role="status">
-              <span class="live-dot is-pulsing bg-[#DC2626] text-[#DC2626]"></span>
+              <span class="live-dot is-pulsing bg-[var(--status-heavy-text)] text-[var(--status-heavy-text)]"></span>
               <span id="ambulance-alert-text">Ambulance terdeteksi</span>
             </span>
-            <span id="hud-status-pill" class="text-[#181A18] font-semibold tabular-nums flex items-center gap-1.5">
-              <span id="hud-status-dot" class="w-1.5 h-1.5 rounded-full bg-[#D97706] shrink-0" aria-hidden="true"></span>
+            <span id="hud-status-pill" class="text-[var(--text-primary)] font-semibold tabular-nums flex items-center gap-1.5">
+              <span id="hud-status-dot" class="w-1.5 h-1.5 rounded-full bg-[var(--series-bus)] shrink-0" aria-hidden="true"></span>
               <span id="hud-status-text">-- kend/15m</span>
             </span>
           </div>
         </div>
 
         <!-- Controls Bar -->
-        <div class="px-4 sm:px-5 py-3 bg-[#FAFAF7] border-t border-[#ECEAE3] flex flex-wrap items-center justify-between gap-2.5">
+        <div class="px-4 sm:px-5 py-3 bg-[var(--surface-subtle)] border-t border-[var(--track)] flex flex-wrap items-center justify-between gap-2.5">
           <!-- Left: Mode Switcher + Box Deteksi Toggle -->
           <div class="flex flex-wrap items-center gap-2">
             <div class="segmented-group" data-segmented="camera-mode" role="group" aria-label="Pilih mode tayangan">
@@ -283,11 +489,11 @@
             <button
               id="btn-camera-info"
               type="button"
-              class="touch-target h-9 px-3 rounded-lg bg-white hover:bg-[#F6F5F1] border border-[#E4E2DA] text-xs font-medium text-[#181A18] flex items-center gap-1.5 transition-colors"
+              class="touch-target h-9 px-3 rounded-lg bg-[var(--surface)] hover:bg-[var(--bg)] border border-[var(--border)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors"
               aria-expanded="false"
               aria-controls="camera-info-panel"
             >
-              <svg class="w-4 h-4 text-[#0F766E]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg class="w-4 h-4 text-[var(--accent)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <circle cx="12" cy="12" r="10"></circle>
                 <line x1="12" y1="16" x2="12" y2="12"></line>
                 <line x1="12" y1="8" x2="12.01" y2="8"></line>
@@ -298,11 +504,11 @@
             <button
               id="btn-fullscreen"
               type="button"
-              class="touch-target h-9 px-3 rounded-lg bg-white hover:bg-[#F6F5F1] border border-[#E4E2DA] text-xs font-medium text-[#181A18] flex items-center gap-1.5 transition-colors"
+              class="touch-target h-9 px-3 rounded-lg bg-[var(--surface)] hover:bg-[var(--bg)] border border-[var(--border)] text-xs font-medium text-[var(--text-primary)] flex items-center gap-1.5 transition-colors"
               aria-label="Layar penuh"
               title="Layar penuh"
             >
-              <svg class="w-4 h-4 text-[#636761]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <svg class="w-4 h-4 text-[var(--text-secondary)]" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <polyline points="15 3 21 3 21 9"></polyline>
                 <polyline points="9 21 3 21 3 15"></polyline>
                 <line x1="21" y1="3" x2="14" y2="10"></line>
@@ -314,52 +520,52 @@
         </div>
 
         <!-- Collapsible Info Sistem Drawer (YOLO training metrics from results.csv + tech info) -->
-        <div id="camera-info-panel" class="collapse-panel bg-white border-t border-[#ECEAE3]">
+        <div id="camera-info-panel" class="collapse-panel bg-[var(--surface)] border-t border-[var(--track)]">
           <div class="px-4 sm:px-5 py-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-3 text-xs">
             <div>
-              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Lokasi</p>
-              <p class="text-[#181A18] mt-0.5">{{ camera_config.camera_info.location }}</p>
+              <p class="text-[var(--text-tertiary)] uppercase tracking-wider text-[10px] font-semibold">Lokasi</p>
+              <p class="text-[var(--text-primary)] mt-0.5">{{ camera_config.camera_info.location }}</p>
             </div>
             <div>
-              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Sumber Aktif</p>
-              <p id="info-connection-status" class="text-[#181A18] font-medium mt-0.5">Simulasi skematik</p>
+              <p class="text-[var(--text-tertiary)] uppercase tracking-wider text-[10px] font-semibold">Sumber Aktif</p>
+              <p id="info-connection-status" class="text-[var(--text-primary)] font-medium mt-0.5">Simulasi skematik</p>
             </div>
             <div>
-              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Performa Stream / Deteksi</p>
-              <p class="text-[#181A18] mt-0.5 tabular-nums">
+              <p class="text-[var(--text-tertiary)] uppercase tracking-wider text-[10px] font-semibold">Performa Stream / Deteksi</p>
+              <p class="text-[var(--text-primary)] mt-0.5 tabular-nums">
                 FPS <span id="info-fps" class="font-semibold">--</span> · Conf <span id="info-conf" class="font-semibold">--</span>
               </p>
             </div>
             <div>
-              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Model YOLO (5 Kelas)</p>
-              <p class="text-[#181A18] mt-0.5">
-                <code class="text-[#0F766E]">{{ camera_config.yolo.model_path }}</code>
-                <span class="block text-[11px] text-[#636761] mt-0.5">{{ camera_config.yolo.classes | join(', ') }}</span>
+              <p class="text-[var(--text-tertiary)] uppercase tracking-wider text-[10px] font-semibold">Model YOLO (5 Kelas)</p>
+              <p class="text-[var(--text-primary)] mt-0.5">
+                <code class="text-[var(--accent)]">{{ camera_config.yolo.model_path }}</code>
+                <span class="block text-[11px] text-[var(--text-secondary)] mt-0.5">{{ camera_config.yolo.classes | join(', ') }}</span>
               </p>
             </div>
             <div>
-              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Evaluasi Training YOLO</p>
+              <p class="text-[var(--text-tertiary)] uppercase tracking-wider text-[10px] font-semibold">Evaluasi Training YOLO</p>
               {% set ym = camera_config.yolo.training_metrics %}
               {% if ym %}
-              <p class="text-[#181A18] mt-0.5 tabular-nums">
+              <p class="text-[var(--text-primary)] mt-0.5 tabular-nums">
                 Epoch <strong>{{ ym.epoch }}</strong> · mAP@50 <strong>{{ "%.1f"|format((ym.map50 or 0) * 100) }}%</strong> · mAP50-95 <strong>{{ "%.1f"|format((ym.map50_95 or 0) * 100) }}%</strong>
-                <span class="block text-[11px] text-[#636761]">Precision {{ "%.1f"|format((ym.precision or 0) * 100) }}% · Recall {{ "%.1f"|format((ym.recall or 0) * 100) }}%</span>
+                <span class="block text-[11px] text-[var(--text-secondary)]">Precision {{ "%.1f"|format((ym.precision or 0) * 100) }}% · Recall {{ "%.1f"|format((ym.recall or 0) * 100) }}%</span>
               </p>
               {% else %}
-              <p class="text-[#636761] mt-0.5">results.csv belum tersedia</p>
+              <p class="text-[var(--text-secondary)] mt-0.5">results.csv belum tersedia</p>
               {% endif %}
             </div>
             <div>
-              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Model Prediksi (XGBoost)</p>
+              <p class="text-[var(--text-tertiary)] uppercase tracking-wider text-[10px] font-semibold">Model Prediksi (XGBoost)</p>
               {% set xm = camera_config.xgboost.training_metrics %}
-              <p class="text-[#181A18] mt-0.5 tabular-nums">
-                <code class="text-[#0F766E]">{{ camera_config.xgboost.model_path }}</code>
+              <p class="text-[var(--text-primary)] mt-0.5 tabular-nums">
+                <code class="text-[var(--accent)]">{{ camera_config.xgboost.model_path }}</code>
                 {% if xm and xm.horizons %}
-                <span class="block text-[11px] text-[#636761] mt-0.5">
+                <span class="block text-[11px] text-[var(--text-secondary)] mt-0.5">
                   +0m: Acc {{ "%.1f"|format(xm.horizons['0'].accuracy * 100) }}% / F1 {{ "%.3f"|format(xm.horizons['0'].f1) }} ·
                   +15m: {{ "%.1f"|format(xm.horizons['15'].accuracy * 100) }}% / {{ "%.3f"|format(xm.horizons['15'].f1) }}
                 </span>
-                <span class="block text-[11px] text-[#636761]">
+                <span class="block text-[11px] text-[var(--text-secondary)]">
                   +30m: {{ "%.1f"|format(xm.horizons['30'].accuracy * 100) }}% / {{ "%.3f"|format(xm.horizons['30'].f1) }} ·
                   +60m: {{ "%.1f"|format(xm.horizons['60'].accuracy * 100) }}% / {{ "%.3f"|format(xm.horizons['60'].f1) }}
                 </span>
@@ -370,185 +576,33 @@
         </div>
       </div>
 
-      <!-- Right Column: Single Flat KPI Card (4 YOLO Classes) + Single Flat Prediksi Card -->
-      <div class="lg:col-span-4 space-y-5">
-
-        <!-- Card 1: Total Kendaraan/menit + 4-Class YOLO Hairline Strip -->
-        <div class="tm-card overflow-hidden reveal reveal-d2">
-          <div class="p-5">
-            <div class="flex items-start justify-between gap-3">
-              <div class="min-w-0">
-                <p class="text-xs font-medium uppercase tracking-wider text-[#6E726B]">Volume Saat Ini</p>
-                <div class="flex items-baseline gap-2.5 mt-1.5 flex-wrap">
-                  <span id="kpi-total" class="text-4xl font-bold tracking-tight text-[#181A18] tabular-nums leading-none">
-                    <span class="skeleton inline-block w-20 h-9 align-middle"></span>
-                  </span>
-                  <span class="text-xs text-[#636761]">kend/15 mnt</span>
-                </div>
-              </div>
-              <span id="kpi-status-badge" class="status-badge status-neutral shrink-0 mt-0.5">--</span>
-            </div>
-
-            <div class="flex items-center gap-2 mt-3 text-xs text-[#636761] tabular-nums">
-              <span id="kpi-delta" class="font-semibold text-[#636761]">--</span>
-              <span class="text-[#D3D0C6]">·</span>
-              <span id="kpi-subtitle" class="truncate">Rata-rata hari ini: --</span>
-            </div>
-          </div>
-
-          <!-- Clean 2x2 / 4-col strip separated by hairline borders (no nested rounded cards) -->
-          <div class="border-t border-[#ECEAE3] grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-2" aria-label="Rincian 4 kelas deteksi YOLO">
-            <button
-              type="button"
-              data-highlight-series="motor"
-              class="kpi-strip-btn touch-target px-3.5 py-3 text-left border-b border-r border-[#ECEAE3]"
-              style="--cat-color: #0F766E;"
-              title="Klik untuk menyorot seri Motor di grafik"
-            >
-              <span class="flex items-center gap-1.5 text-[11px] font-medium text-[#636761]">
-                <span class="w-2 h-2 rounded-full bg-[#0F766E] shrink-0"></span> Motor
-              </span>
-              <span class="flex items-baseline justify-between gap-1 mt-1 tabular-nums">
-                <span id="kpi-motor" class="text-lg font-bold text-[#181A18] leading-tight">
-                  <span class="skeleton inline-block w-8 h-5"></span>
-                </span>
-                <span id="kpi-motor-share" class="text-[11px] text-[#636761]">--%</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-highlight-series="mobil"
-              class="kpi-strip-btn touch-target px-3.5 py-3 text-left border-b border-[#ECEAE3] sm:border-r lg:border-r-0"
-              style="--cat-color: #334155;"
-              title="Klik untuk menyorot seri Mobil di grafik"
-            >
-              <span class="flex items-center gap-1.5 text-[11px] font-medium text-[#636761]">
-                <span class="w-2 h-2 rounded-full bg-[#334155] shrink-0"></span> Mobil
-              </span>
-              <span class="flex items-baseline justify-between gap-1 mt-1 tabular-nums">
-                <span id="kpi-mobil" class="text-lg font-bold text-[#181A18] leading-tight">
-                  <span class="skeleton inline-block w-8 h-5"></span>
-                </span>
-                <span id="kpi-mobil-share" class="text-[11px] text-[#636761]">--%</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-highlight-series="bus"
-              class="kpi-strip-btn touch-target px-3.5 py-3 text-left border-r border-[#ECEAE3] sm:border-b lg:border-b-0"
-              style="--cat-color: #D97706;"
-              title="Klik untuk menyorot seri Bus di grafik"
-            >
-              <span class="flex items-center gap-1.5 text-[11px] font-medium text-[#636761]">
-                <span class="w-2 h-2 rounded-full bg-[#D97706] shrink-0"></span> Bus
-              </span>
-              <span class="flex items-baseline justify-between gap-1 mt-1 tabular-nums">
-                <span id="kpi-bus" class="text-lg font-bold text-[#181A18] leading-tight">
-                  <span class="skeleton inline-block w-7 h-5"></span>
-                </span>
-                <span id="kpi-bus-share" class="text-[11px] text-[#636761]">--%</span>
-              </span>
-            </button>
-
-            <button
-              type="button"
-              data-highlight-series="truk"
-              class="kpi-strip-btn touch-target px-3.5 py-3 text-left sm:border-b lg:border-b-0 border-[#ECEAE3]"
-              style="--cat-color: #7C2D12;"
-              title="Klik untuk menyorot seri Truk di grafik"
-            >
-              <span class="flex items-center gap-1.5 text-[11px] font-medium text-[#636761]">
-                <span class="w-2 h-2 rounded-full bg-[#7C2D12] shrink-0"></span> Truk
-              </span>
-              <span class="flex items-baseline justify-between gap-1 mt-1 tabular-nums">
-                <span id="kpi-truk" class="text-lg font-bold text-[#181A18] leading-tight">
-                  <span class="skeleton inline-block w-7 h-5"></span>
-                </span>
-                <span id="kpi-truk-share" class="text-[11px] text-[#636761]">--%</span>
-              </span>
-            </button>
-          </div>
-          <div class="px-4 py-1.5 bg-[#FAFAF7] border-t border-[#ECEAE3] flex items-center justify-between text-[11px] text-[#636761]">
-            <span>Ambulance: <strong id="kpi-ambulance-count" class="tabular-nums text-[#181A18]">0</strong></span>
-            <button id="btn-clear-highlight" type="button" class="hidden text-[#0F766E] font-semibold hover:underline">Reset filter</button>
-          </div>
-        </div>
-
-        <!-- Card 2: Prediksi Kepadatan Jangka Pendek (+5 / +10 / +15 Menit) -->
-        <div id="section-prediksi" class="tm-card overflow-hidden reveal reveal-d3">
-          <div class="p-5 pb-4">
-            <div class="flex items-baseline justify-between gap-2 mb-3.5">
-              <h2 class="text-xs font-semibold uppercase tracking-wider text-[#6E726B]">Prediksi Kepadatan</h2>
-              <span id="predict-model-label" class="text-[11px] font-medium text-[#636761] truncate">Baseline</span>
-            </div>
-
-            <!-- Segmented Control (+15 / +30 / +60 Menit) -->
-            <div class="segmented-group w-full" data-segmented="predict-horizon" role="group" aria-label="Pilih rentang prediksi menit">
-              <span class="segmented-thumb" aria-hidden="true"></span>
-              <button type="button" data-value="15" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="true">+15 Mnt</button>
-              <button type="button" data-value="30" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="false">+30 Mnt</button>
-              <button type="button" data-value="60" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="false">+60 Mnt</button>
-            </div>
-          </div>
-
-          <!-- Prediction Metric Area (hairline divider, zero nested boxes) -->
-          <div class="px-5 py-4 border-t border-[#ECEAE3]">
-            <div class="flex items-start justify-between gap-3">
-              <div>
-                <p class="text-xs text-[#636761]">
-                  Pukul <span id="pred-target-time" class="font-semibold text-[#181A18] tabular-nums">--:--</span>
-                </p>
-                <div class="flex items-baseline gap-2 mt-1">
-                  <span id="pred-total" class="text-4xl font-bold tracking-tight text-[#181A18] tabular-nums leading-none">
-                    <span class="skeleton inline-block w-16 h-9 align-middle"></span>
-                  </span>
-                  <span class="text-xs text-[#636761]">kend/15 mnt</span>
-                </div>
-              </div>
-              <span id="pred-status-badge" class="status-badge status-neutral shrink-0 mt-1">--</span>
-            </div>
-
-            <div class="mt-3 flex items-center gap-2 text-xs text-[#636761] tabular-nums">
-              <span id="pred-delta" class="font-semibold text-[#181A18]">--</span>
-              <span class="text-[#D3D0C6]">·</span>
-              <span>Keyakinan <strong id="pred-confidence" class="text-[#0F766E] font-semibold">--%</strong></span>
-            </div>
-          </div>
-
-          <!-- 4-Class Breakdown Row -->
-          <div class="px-5 py-3.5 border-t border-[#ECEAE3] grid grid-cols-4 gap-2 tabular-nums">
-            <div>
-              <span class="text-[11px] text-[#6E726B] block">Motor</span>
-              <span id="pred-motor" class="text-sm font-bold text-[#0F766E]">--</span>
-            </div>
-            <div>
-              <span class="text-[11px] text-[#6E726B] block">Mobil</span>
-              <span id="pred-mobil" class="text-sm font-bold text-[#334155]">--</span>
-            </div>
-            <div>
-              <span class="text-[11px] text-[#6E726B] block">Bus</span>
-              <span id="pred-bus" class="text-sm font-bold text-[#D97706]">--</span>
-            </div>
-            <div>
-              <span class="text-[11px] text-[#6E726B] block">Truk</span>
-              <span id="pred-truk" class="text-sm font-bold text-[#7C2D12]">--</span>
-            </div>
+        <div class="ux-hero ux-in" style="--d:260ms">
+          <svg class="ux-hero-art" viewBox="0 0 900 170" preserveAspectRatio="xMidYMid slice" aria-hidden="true">
+            <g class="ux-orbs">
+              <circle class="o1" cx="80" cy="30" r="62"/><circle class="o2" cx="820" cy="130" r="80"/><circle class="o3" cx="680" cy="20" r="26"/>
+            </g>
+            <g class="ux-lanes">
+              <path d="M-20 138 C 220 120, 430 175, 920 92"/><path d="M-20 158 C 250 142, 470 192, 920 118"/><path d="M-20 24 C 260 70, 560 -10, 920 46"/>
+            </g>
+          </svg>
+          <div class="ux-hero-text">
+            <h3>Simpang Lima, Asia Afrika</h3>
+            <p>Deteksi YOLO dan prediksi XGBoost per 15 menit</p>
+            <a href="#section-riwayat" class="ux-hero-btn">Lihat riwayat</a>
           </div>
         </div>
       </div>
     </section>
 
     <!-- ROW 2: Grafik Interaktif (Chart.js Light Editorial) -->
-    <section id="section-grafik" class="grid grid-cols-1 lg:grid-cols-12 gap-5 reveal reveal-d4">
+    <section id="section-grafik" class="grid grid-cols-1 lg:grid-cols-12 gap-5 ux-in">
       <!-- Line Chart: Tren Aktual vs Prediksi (8 cols) -->
       <div class="lg:col-span-8 tm-card p-5 flex flex-col">
         <div class="flex flex-wrap items-start justify-between gap-3 mb-4">
           <div>
-            <h2 class="text-base font-bold tracking-tight text-[#181A18]">Tren Lalu Lintas Aktual vs Prediksi</h2>
-            <p class="text-xs text-[#636761] mt-0.5">
-              Garis solid aktual (per 15 menit) · Garis putus-putus proyeksi <span id="chart-horizon-text" class="text-[#0F766E] font-semibold">+15 Menit</span>
+            <h2 class="text-base font-bold tracking-tight text-[var(--text-primary)]">Tren Lalu Lintas Aktual vs Prediksi</h2>
+            <p class="text-xs text-[var(--text-secondary)] mt-0.5">
+              Garis solid aktual (per 15 menit) · Garis putus-putus proyeksi <span id="chart-horizon-text" class="text-[var(--accent)] font-semibold">+15 Menit</span>
             </p>
           </div>
 
@@ -563,22 +617,22 @@
         <!-- Series Visibility Toggle Pills (WCAG AA contrast >= 4.5:1) -->
         <div class="flex flex-wrap items-center gap-2 mb-4">
           <button type="button" data-series-toggle="total" class="series-chip is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-[#181A18]"></span> Total
+            <span class="w-2 h-2 rounded-full bg-[var(--text-primary)]"></span> Total
           </button>
           <button type="button" data-series-toggle="prediksi" class="series-chip is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
-            <span class="w-3 border-t-2 border-dashed border-[#0F766E]"></span> Prediksi
+            <span class="w-3 border-t-2 border-dashed border-[var(--accent)]"></span> Prediksi
           </button>
           <button type="button" data-series-toggle="motor" class="series-chip is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-[#0F766E]"></span> Motor
+            <span class="w-2 h-2 rounded-full bg-[var(--accent)]"></span> Motor
           </button>
           <button type="button" data-series-toggle="mobil" class="series-chip is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-[#334155]"></span> Mobil
+            <span class="w-2 h-2 rounded-full bg-[var(--series-mobil)]"></span> Mobil
           </button>
           <button type="button" data-series-toggle="bus" class="series-chip is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-[#D97706]"></span> Bus
+            <span class="w-2 h-2 rounded-full bg-[var(--series-bus)]"></span> Bus
           </button>
           <button type="button" data-series-toggle="truk" class="series-chip is-active px-2.5 py-1 rounded-full text-[11px] font-medium flex items-center gap-1.5">
-            <span class="w-2 h-2 rounded-full bg-[#7C2D12]"></span> Truk
+            <span class="w-2 h-2 rounded-full bg-[var(--series-truk)]"></span> Truk
           </button>
         </div>
 
@@ -592,8 +646,8 @@
       <div class="lg:col-span-4 tm-card p-5 flex flex-col">
         <div class="flex items-start justify-between gap-2 mb-4">
           <div class="min-w-0">
-            <h2 class="text-base font-bold tracking-tight text-[#181A18]">Komposisi Kendaraan</h2>
-            <p id="comp-range-subtitle" class="text-xs text-[#636761] mt-0.5 truncate">Rentang aktif: 24 Jam</p>
+            <h2 class="text-base font-bold tracking-tight text-[var(--text-primary)]">Komposisi Kendaraan</h2>
+            <p id="comp-range-subtitle" class="text-xs text-[var(--text-secondary)] mt-0.5 truncate">Rentang aktif: 24 Jam</p>
           </div>
 
           <div class="segmented-group shrink-0" data-segmented="comp-chart" role="group" aria-label="Jenis grafik komposisi">
@@ -608,46 +662,46 @@
           <canvas id="composition-chart" aria-label="Grafik komposisi 4 kelas kendaraan YOLO"></canvas>
         </div>
 
-        <div class="mt-4 pt-4 border-t border-[#ECEAE3] grid grid-cols-4 gap-1.5 text-center tabular-nums">
+        <div class="mt-4 pt-4 border-t border-[var(--track)] grid grid-cols-4 gap-1.5 text-center tabular-nums">
           <div>
-            <p class="text-[11px] text-[#636761] flex items-center justify-center gap-1">
-              <span class="w-2 h-2 rounded-full bg-[#0F766E]"></span> Motor
+            <p class="text-[11px] text-[var(--text-secondary)] flex items-center justify-center gap-1">
+              <span class="w-2 h-2 rounded-full bg-[var(--accent)]"></span> Motor
             </p>
-            <p id="comp-motor-val" class="text-sm font-bold text-[#181A18] mt-0.5">--</p>
-            <p id="comp-motor-pct" class="text-[11px] text-[#0F766E] font-medium">--%</p>
+            <p id="comp-motor-val" class="text-sm font-bold text-[var(--text-primary)] mt-0.5">--</p>
+            <p id="comp-motor-pct" class="text-[11px] text-[var(--accent)] font-medium">--%</p>
           </div>
           <div>
-            <p class="text-[11px] text-[#636761] flex items-center justify-center gap-1">
-              <span class="w-2 h-2 rounded-full bg-[#334155]"></span> Mobil
+            <p class="text-[11px] text-[var(--text-secondary)] flex items-center justify-center gap-1">
+              <span class="w-2 h-2 rounded-full bg-[var(--series-mobil)]"></span> Mobil
             </p>
-            <p id="comp-mobil-val" class="text-sm font-bold text-[#181A18] mt-0.5">--</p>
-            <p id="comp-mobil-pct" class="text-[11px] text-[#334155] font-medium">--%</p>
+            <p id="comp-mobil-val" class="text-sm font-bold text-[var(--text-primary)] mt-0.5">--</p>
+            <p id="comp-mobil-pct" class="text-[11px] text-[var(--series-mobil)] font-medium">--%</p>
           </div>
           <div>
-            <p class="text-[11px] text-[#636761] flex items-center justify-center gap-1">
-              <span class="w-2 h-2 rounded-full bg-[#D97706]"></span> Bus
+            <p class="text-[11px] text-[var(--text-secondary)] flex items-center justify-center gap-1">
+              <span class="w-2 h-2 rounded-full bg-[var(--series-bus)]"></span> Bus
             </p>
-            <p id="comp-bus-val" class="text-sm font-bold text-[#181A18] mt-0.5">--</p>
-            <p id="comp-bus-pct" class="text-[11px] text-[#B45309] font-medium">--%</p>
+            <p id="comp-bus-val" class="text-sm font-bold text-[var(--text-primary)] mt-0.5">--</p>
+            <p id="comp-bus-pct" class="text-[11px] text-[var(--status-high-text)] font-medium">--%</p>
           </div>
           <div>
-            <p class="text-[11px] text-[#636761] flex items-center justify-center gap-1">
-              <span class="w-2 h-2 rounded-full bg-[#7C2D12]"></span> Truk
+            <p class="text-[11px] text-[var(--text-secondary)] flex items-center justify-center gap-1">
+              <span class="w-2 h-2 rounded-full bg-[var(--series-truk)]"></span> Truk
             </p>
-            <p id="comp-truk-val" class="text-sm font-bold text-[#181A18] mt-0.5">--</p>
-            <p id="comp-truk-pct" class="text-[11px] text-[#7C2D12] font-medium">--%</p>
+            <p id="comp-truk-val" class="text-sm font-bold text-[var(--text-primary)] mt-0.5">--</p>
+            <p id="comp-truk-pct" class="text-[11px] text-[var(--series-truk)] font-medium">--%</p>
           </div>
         </div>
       </div>
     </section>
 
     <!-- ROW 3: Tabel Historis Editorial (Agregasi per Menit) -->
-    <section id="section-riwayat" class="tm-card overflow-hidden reveal reveal-d5">
-      <div class="p-5 border-b border-[#ECEAE3] space-y-4">
+    <section id="section-riwayat" class="tm-card overflow-hidden ux-in">
+      <div class="p-5 border-b border-[var(--track)] space-y-4">
         <div class="flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 class="text-base font-bold tracking-tight text-[#181A18]">Riwayat Interval 15 Menit</h2>
-            <p class="text-xs text-[#636761] mt-0.5">Klik baris untuk melihat rincian deteksi &amp; confidence</p>
+            <h2 class="text-base font-bold tracking-tight text-[var(--text-primary)]">Riwayat Interval 15 Menit</h2>
+            <p class="text-xs text-[var(--text-secondary)] mt-0.5">Klik baris untuk melihat rincian deteksi &amp; confidence</p>
           </div>
 
           <div class="flex items-center gap-2">
@@ -660,7 +714,7 @@
             <button
               id="btn-export-csv"
               type="button"
-              class="touch-target h-9 px-3.5 rounded-lg bg-white hover:bg-[#F0FDFA] border border-[#E4E2DA] hover:border-[#99F6E4] text-[#0F766E] text-xs font-semibold flex items-center gap-1.5 transition-colors"
+              class="touch-target h-9 px-3.5 rounded-lg bg-[var(--surface)] hover:bg-[var(--accent-tint)] border border-[var(--border)] hover:border-[var(--accent-border)] text-[var(--accent)] text-xs font-semibold flex items-center gap-1.5 transition-colors"
             >
               <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"></path>
@@ -682,7 +736,7 @@
           </div>
 
           <div class="relative w-full sm:w-64">
-            <svg class="w-4 h-4 text-[#6E726B] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <svg class="w-4 h-4 text-[var(--text-tertiary)] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
               <circle cx="11" cy="11" r="8"></circle>
               <line x1="21" y1="21" x2="16.65" y2="16.65"></line>
             </svg>
@@ -690,7 +744,7 @@
               id="history-search"
               type="search"
               placeholder="Cari waktu atau catatan..."
-              class="w-full h-9 pl-9 pr-3 rounded-lg bg-[#FAFAF7] border border-[#E4E2DA] focus:bg-white focus:border-[#0F766E] text-xs sm:text-sm text-[#181A18] placeholder-[#6E726B] transition-colors"
+              class="w-full h-9 pl-9 pr-3 rounded-lg bg-[var(--surface-subtle)] border border-[var(--border)] focus:bg-[var(--surface)] focus:border-[var(--accent)] text-xs sm:text-sm text-[var(--text-primary)] placeholder-[var(--text-tertiary)] transition-colors"
               aria-label="Cari data historis"
             />
           </div>
@@ -708,12 +762,12 @@
 
       <!-- Empty State -->
       <div id="history-empty" class="hidden px-6 py-12 text-center">
-        <p class="text-sm font-semibold text-[#181A18]">Tidak ada data yang cocok</p>
-        <p class="text-xs text-[#636761] mt-1">Ubah filter kepadatan, tanggal, atau kata kunci pencarian.</p>
+        <p class="text-sm font-semibold text-[var(--text-primary)]">Tidak ada data yang cocok</p>
+        <p class="text-xs text-[var(--text-secondary)] mt-1">Ubah filter kepadatan, tanggal, atau kata kunci pencarian.</p>
         <button
           id="btn-reset-filters"
           type="button"
-          class="mt-4 px-4 py-2 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-xs font-semibold text-white transition-colors"
+          class="mt-4 px-4 py-2 rounded-lg bg-[var(--accent)] hover:bg-[var(--accent-hover)] text-xs font-semibold text-white transition-colors"
         >
           Reset Filter
         </button>
@@ -723,11 +777,11 @@
       <div id="history-table-wrap" class="overflow-x-auto">
         <table class="w-full text-left border-collapse">
           <thead>
-            <tr class="border-b border-[#E4E2DA] text-[11px] font-semibold uppercase tracking-wider text-[#6E726B]">
+            <tr class="border-b border-[var(--border)] text-[11px] font-semibold uppercase tracking-wider text-[var(--text-tertiary)]">
               <th class="px-5 py-3">
-                <button type="button" data-sort="timestamp" class="inline-flex items-center gap-1 hover:text-[#181A18] transition-colors">
+                <button type="button" data-sort="timestamp" class="inline-flex items-center gap-1 hover:text-[var(--text-primary)] transition-colors">
                   <span>Waktu</span>
-                  <span id="sort-icon-timestamp" class="text-[#0F766E]">↓</span>
+                  <span id="sort-icon-timestamp" class="text-[var(--accent)]">↓</span>
                 </button>
               </th>
               <th class="px-3 py-3 text-right">Motor</th>
@@ -735,9 +789,9 @@
               <th class="px-3 py-3 text-right">Bus</th>
               <th class="px-3 py-3 text-right">Truk</th>
               <th class="px-4 py-3 text-right">
-                <button type="button" data-sort="total" class="inline-flex items-center gap-1 hover:text-[#181A18] transition-colors ml-auto">
+                <button type="button" data-sort="total" class="inline-flex items-center gap-1 hover:text-[var(--text-primary)] transition-colors ml-auto">
                   <span>Total</span>
-                  <span id="sort-icon-total" class="text-[#6E726B]">↕</span>
+                  <span id="sort-icon-total" class="text-[var(--text-tertiary)]">↕</span>
                 </button>
               </th>
               <th class="px-4 py-3">Kepadatan</th>
@@ -745,7 +799,7 @@
               <th class="px-5 py-3 hidden lg:table-cell">Catatan</th>
             </tr>
           </thead>
-          <tbody id="history-table-body" class="divide-y divide-[#EEEDE8] text-xs sm:text-sm"></tbody>
+          <tbody id="history-table-body" class="divide-y divide-[var(--border-subtle)] text-xs sm:text-sm"></tbody>
         </table>
       </div>
 
@@ -753,21 +807,21 @@
       <div id="history-cards-wrap" class="hidden p-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3"></div>
 
       <!-- Pagination -->
-      <div class="px-5 py-3.5 bg-[#FAFAF7] border-t border-[#ECEAE3] flex flex-wrap items-center justify-between gap-3 text-xs text-[#636761]">
+      <div class="px-5 py-3.5 bg-[var(--surface-subtle)] border-t border-[var(--track)] flex flex-wrap items-center justify-between gap-3 text-xs text-[var(--text-secondary)]">
         <p id="pagination-info" class="tabular-nums">Menampilkan 0 data</p>
         <div class="flex items-center gap-2">
           <button
             id="btn-page-prev"
             type="button"
-            class="touch-target px-3 py-1.5 rounded-lg bg-white border border-[#E4E2DA] hover:border-[#D3D0C6] disabled:opacity-40 disabled:cursor-not-allowed text-[#181A18] font-medium transition-colors"
+            class="touch-target px-3 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] disabled:opacity-40 disabled:cursor-not-allowed text-[var(--text-primary)] font-medium transition-colors"
           >
             ← Prev
           </button>
-          <span id="pagination-page" class="px-2 tabular-nums font-semibold text-[#181A18]">1 / 1</span>
+          <span id="pagination-page" class="px-2 tabular-nums font-semibold text-[var(--text-primary)]">1 / 1</span>
           <button
             id="btn-page-next"
             type="button"
-            class="touch-target px-3 py-1.5 rounded-lg bg-white border border-[#E4E2DA] hover:border-[#D3D0C6] disabled:opacity-40 disabled:cursor-not-allowed text-[#181A18] font-medium transition-colors"
+            class="touch-target px-3 py-1.5 rounded-lg bg-[var(--surface)] border border-[var(--border)] hover:border-[var(--border-strong)] disabled:opacity-40 disabled:cursor-not-allowed text-[var(--text-primary)] font-medium transition-colors"
           >
             Next →
           </button>
@@ -776,36 +830,37 @@
     </section>
 
     <!-- Minimal Footer -->
-    <footer class="text-center text-xs text-[#636761] pt-2 pb-4">
+    <footer class="text-center text-xs text-[var(--text-secondary)] pt-2 pb-4">
       Simpang Lima — Jl. Asia Afrika, Bandung · Ambang per 15 menit (skala Traffic.csv):
-      <span class="text-[#0369A1] font-medium">Sepi &lt; {{ camera_config.thresholds.low_max }}</span>,
-      <span class="text-[#15803D] font-medium">Lancar {{ camera_config.thresholds.low_max }}–{{ camera_config.thresholds.normal_max - 1 }}</span>,
-      <span class="text-[#B45309] font-medium">Padat {{ camera_config.thresholds.normal_max }}–{{ camera_config.thresholds.high_max - 1 }}</span>,
-      <span class="text-[#B91C1C] font-medium">Macet ≥ {{ camera_config.thresholds.high_max }}</span>
+      <span class="text-[var(--status-low-text)] font-medium">Sepi &lt; {{ camera_config.thresholds.low_max }}</span>,
+      <span class="text-[var(--status-normal-text)] font-medium">Lancar {{ camera_config.thresholds.low_max }}–{{ camera_config.thresholds.normal_max - 1 }}</span>,
+      <span class="text-[var(--status-high-text)] font-medium">Padat {{ camera_config.thresholds.normal_max }}–{{ camera_config.thresholds.high_max - 1 }}</span>,
+      <span class="text-[var(--status-heavy-text)] font-medium">Macet ≥ {{ camera_config.thresholds.high_max }}</span>
     </footer>
   </main>
+  </div>
 
   <!-- Mobile Bottom Navigation Bar (<768px) -->
   <nav
-    class="mobile-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40 bg-white border-t border-[#E4E2DA]"
+    class="mobile-bottom-nav md:hidden fixed bottom-0 inset-x-0 z-40 bg-[var(--surface)] border-t border-[var(--border)]"
     aria-label="Navigasi bagian dashboard"
   >
     <div class="grid grid-cols-4">
-      <a href="#section-live" data-nav-target="section-live" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-semibold text-[#0F766E] gap-0.5 transition-colors">
+      <a href="#section-live" data-nav-target="section-live" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-semibold text-[var(--accent)] gap-0.5 transition-colors">
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M23 7l-7 5 7 5V7z"></path>
           <rect x="1" y="5" width="15" height="14" rx="2"></rect>
         </svg>
         <span>Live</span>
       </a>
-      <a href="#section-prediksi" data-nav-target="section-prediksi" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-medium text-[#636761] gap-0.5 transition-colors">
+      <a href="#section-prediksi" data-nav-target="section-prediksi" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-medium text-[var(--text-secondary)] gap-0.5 transition-colors">
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <polyline points="23 6 13.5 15.5 8.5 10.5 1 18"></polyline>
           <polyline points="17 6 23 6 23 12"></polyline>
         </svg>
         <span>Prediksi</span>
       </a>
-      <a href="#section-grafik" data-nav-target="section-grafik" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-medium text-[#636761] gap-0.5 transition-colors">
+      <a href="#section-grafik" data-nav-target="section-grafik" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-medium text-[var(--text-secondary)] gap-0.5 transition-colors">
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <line x1="18" y1="20" x2="18" y2="10"></line>
           <line x1="12" y1="20" x2="12" y2="4"></line>
@@ -813,7 +868,7 @@
         </svg>
         <span>Grafik</span>
       </a>
-      <a href="#section-riwayat" data-nav-target="section-riwayat" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-medium text-[#636761] gap-0.5 transition-colors">
+      <a href="#section-riwayat" data-nav-target="section-riwayat" class="mobile-nav-link touch-target flex flex-col items-center justify-center py-2 text-[11px] font-medium text-[var(--text-secondary)] gap-0.5 transition-colors">
         <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
           <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"></path>
           <polyline points="14 2 14 8 20 8"></polyline>
@@ -826,17 +881,17 @@
   </nav>
 
   <!-- Detail Modal (Clean light editorial) -->
-  <div id="detail-modal" class="modal-overlay fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-[#181A18]/40" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal-dialog w-full sm:max-w-md rounded-t-2xl sm:rounded-xl bg-white border border-[#E4E2DA] shadow-xl overflow-hidden">
-      <div class="px-5 py-4 border-b border-[#ECEAE3] flex items-center justify-between gap-3">
+  <div id="detail-modal" class="modal-overlay fixed inset-0 z-50 flex items-end sm:items-center justify-center p-0 sm:p-4 bg-black/60" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-dialog w-full sm:max-w-md rounded-t-2xl sm:rounded-xl bg-[var(--surface)] border border-[var(--border)] shadow-xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-[var(--track)] flex items-center justify-between gap-3">
         <div>
-          <h3 id="modal-title" class="text-base font-bold text-[#181A18]">Detail Interval 15 Menit</h3>
-          <p id="modal-subtitle" class="text-xs text-[#636761] tabular-nums mt-0.5">--</p>
+          <h3 id="modal-title" class="text-base font-bold text-[var(--text-primary)]">Detail Interval 15 Menit</h3>
+          <p id="modal-subtitle" class="text-xs text-[var(--text-secondary)] tabular-nums mt-0.5">--</p>
         </div>
         <button
           id="btn-close-modal"
           type="button"
-          class="touch-target w-9 h-9 rounded-lg hover:bg-[#F6F5F1] flex items-center justify-center text-[#636761] hover:text-[#181A18] transition-colors"
+          class="touch-target w-9 h-9 rounded-lg hover:bg-[var(--bg)] flex items-center justify-center text-[var(--text-secondary)] hover:text-[var(--text-primary)] transition-colors"
           aria-label="Tutup modal detail"
         >
           <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
@@ -848,55 +903,55 @@
 
       <div class="px-5 py-5 flex items-center justify-between gap-3">
         <div>
-          <p class="text-xs font-medium uppercase tracking-wider text-[#6E726B]">Total Kendaraan / 15 Menit</p>
-          <p id="modal-total" class="text-4xl font-bold tracking-tight text-[#181A18] tabular-nums mt-1 leading-none">--</p>
+          <p class="text-xs font-medium uppercase tracking-wider text-[var(--text-tertiary)]">Total Kendaraan / 15 Menit</p>
+          <p id="modal-total" class="text-4xl font-bold tracking-tight text-[var(--text-primary)] tabular-nums mt-1 leading-none">--</p>
         </div>
         <span id="modal-status-badge" class="status-badge status-neutral">--</span>
       </div>
 
       <div class="px-5 pb-5">
-        <div class="h-2.5 w-full rounded-full overflow-hidden flex bg-[#ECEAE3]">
-          <div id="modal-bar-motor" class="bg-[#0F766E] h-full transition-all" style="width: 0%"></div>
-          <div id="modal-bar-mobil" class="bg-[#334155] h-full transition-all" style="width: 0%"></div>
-          <div id="modal-bar-bus" class="bg-[#D97706] h-full transition-all" style="width: 0%"></div>
-          <div id="modal-bar-truk" class="bg-[#7C2D12] h-full transition-all" style="width: 0%"></div>
+        <div class="h-2.5 w-full rounded-full overflow-hidden flex bg-[var(--track)]">
+          <div id="modal-bar-motor" class="bg-[var(--accent)] h-full transition-all" style="width: 0%"></div>
+          <div id="modal-bar-mobil" class="bg-[var(--series-mobil)] h-full transition-all" style="width: 0%"></div>
+          <div id="modal-bar-bus" class="bg-[var(--series-bus)] h-full transition-all" style="width: 0%"></div>
+          <div id="modal-bar-truk" class="bg-[var(--series-truk)] h-full transition-all" style="width: 0%"></div>
         </div>
-        <div class="grid grid-cols-4 divide-x divide-[#ECEAE3] mt-4 tabular-nums">
+        <div class="grid grid-cols-4 divide-x divide-[var(--track)] mt-4 tabular-nums">
           <div class="pr-2">
-            <span class="text-[11px] text-[#6E726B] block">Motor</span>
-            <span id="modal-motor" class="text-base font-bold text-[#0F766E]">--</span>
-            <span id="modal-motor-pct" class="text-[11px] text-[#636761] block">--%</span>
+            <span class="text-[11px] text-[var(--text-tertiary)] block">Motor</span>
+            <span id="modal-motor" class="text-base font-bold text-[var(--accent)]">--</span>
+            <span id="modal-motor-pct" class="text-[11px] text-[var(--text-secondary)] block">--%</span>
           </div>
           <div class="px-2">
-            <span class="text-[11px] text-[#6E726B] block">Mobil</span>
-            <span id="modal-mobil" class="text-base font-bold text-[#334155]">--</span>
-            <span id="modal-mobil-pct" class="text-[11px] text-[#636761] block">--%</span>
+            <span class="text-[11px] text-[var(--text-tertiary)] block">Mobil</span>
+            <span id="modal-mobil" class="text-base font-bold text-[var(--series-mobil)]">--</span>
+            <span id="modal-mobil-pct" class="text-[11px] text-[var(--text-secondary)] block">--%</span>
           </div>
           <div class="px-2">
-            <span class="text-[11px] text-[#6E726B] block">Bus</span>
-            <span id="modal-bus" class="text-base font-bold text-[#D97706]">--</span>
-            <span id="modal-bus-pct" class="text-[11px] text-[#636761] block">--%</span>
+            <span class="text-[11px] text-[var(--text-tertiary)] block">Bus</span>
+            <span id="modal-bus" class="text-base font-bold text-[var(--series-bus)]">--</span>
+            <span id="modal-bus-pct" class="text-[11px] text-[var(--text-secondary)] block">--%</span>
           </div>
           <div class="pl-2">
-            <span class="text-[11px] text-[#6E726B] block">Truk</span>
-            <span id="modal-truk" class="text-base font-bold text-[#7C2D12]">--</span>
-            <span id="modal-truk-pct" class="text-[11px] text-[#636761] block">--%</span>
+            <span class="text-[11px] text-[var(--text-tertiary)] block">Truk</span>
+            <span id="modal-truk" class="text-base font-bold text-[var(--series-truk)]">--</span>
+            <span id="modal-truk-pct" class="text-[11px] text-[var(--text-secondary)] block">--%</span>
           </div>
         </div>
       </div>
 
-      <div class="px-5 py-3.5 bg-[#FAFAF7] border-t border-[#ECEAE3] text-xs space-y-1.5">
+      <div class="px-5 py-3.5 bg-[var(--surface-subtle)] border-t border-[var(--track)] text-xs space-y-1.5">
         <div class="flex justify-between gap-2">
-          <span class="text-[#6E726B]">Performa Deteksi</span>
-          <span id="modal-perf" class="text-[#181A18] font-medium tabular-nums">--</span>
+          <span class="text-[var(--text-tertiary)]">Performa Deteksi</span>
+          <span id="modal-perf" class="text-[var(--text-primary)] font-medium tabular-nums">--</span>
         </div>
         <div class="flex justify-between gap-2">
-          <span class="text-[#6E726B]">Sumber</span>
-          <span id="modal-source" class="text-[#181A18] font-medium">--</span>
+          <span class="text-[var(--text-tertiary)]">Sumber</span>
+          <span id="modal-source" class="text-[var(--text-primary)] font-medium">--</span>
         </div>
         <div class="flex justify-between gap-2">
-          <span class="text-[#6E726B]">Catatan</span>
-          <span id="modal-note" class="text-[#636761] text-right">--</span>
+          <span class="text-[var(--text-tertiary)]">Catatan</span>
+          <span id="modal-note" class="text-[var(--text-secondary)] text-right">--</span>
         </div>
       </div>
     </div>
@@ -910,5 +965,6 @@
     window.__CAMERA_CONFIG__ = {{ camera_config | tojson }};
   </script>
   <script src="{{ url_for('static', filename='js/app.js') }}" defer></script>
+  <script src="{{ url_for('static', filename='js/ux.js') }}" defer></script>
 </body>
 </html>

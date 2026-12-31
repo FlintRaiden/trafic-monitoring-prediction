@@ -1,0 +1,144 @@
+/* Tema "Laut Toska" — dimuat setelah custom.css.
+   Mau ganti warna? Cukup ubah variabel di dua blok :root di bawah. */
+:root[data-theme="dark"] {
+  --bg:#0c151d; --shell:#111d27; --surface:#182733; --surface-subtle:#1d2f3d; --track:#233747; --stage:#0a1117;
+  --border:#22394a; --border-subtle:#203342; --border-strong:#345064; --border-strong-hover:#47687f;
+  --text-primary:#eaf4f8; --text-secondary:#9db4c2; --text-tertiary:#86a0b0;
+  --accent:#2dd4bf; --accent-hover:#14b8a6; --accent-tint:#123a3f; --accent-border:#1f6f6a; --on-accent:#042f2e;
+  --series-motor:#2dd4bf; --series-mobil:#60a5fa; --series-bus:#fbbf24; --series-truk:#fb7185;
+  --status-low-text:#7dd3fc; --status-low-bg:#10344a; --status-normal-text:#6ee7b7; --status-normal-bg:#10392f;
+  --status-heavy-text:#fda4af; --status-heavy-bg:#431c28; --status-high-text:#fcd34d; --status-high-bg:#3d3113;
+  --emergency-text:#fecaca; --emergency-bg:#431c28; --emergency-border:#9f3348;
+  --page:linear-gradient(135deg,#0a1219,#0f1b25); --shadow-card:0 10px 28px rgba(0,0,0,.22);
+  color-scheme:dark;
+}
+:root[data-theme="light"] {
+  --bg:#e3f4f2; --shell:#f4fafb; --surface:#ffffff; --surface-subtle:#f2f8f9; --track:#e3eff1; --stage:#101a22;
+  --border:#dcebee; --border-subtle:#e6f1f3; --border-strong:#c3dce1; --border-strong-hover:#9cc2ca;
+  --text-primary:#102a36; --text-secondary:#4d6875; --text-tertiary:#5a7481;
+  --accent:#0e7c86; --accent-hover:#0b626a; --accent-tint:#e2f6f5; --accent-border:#a5e3e0; --on-accent:#ffffff;
+  --series-motor:#0d9488; --series-mobil:#2563eb; --series-bus:#d97706; --series-truk:#e11d48;
+  --status-low-text:#0369a1; --status-low-bg:#e0f2fe; --status-normal-text:#047857; --status-normal-bg:#d1fae5;
+  --status-heavy-text:#be123c; --status-heavy-bg:#ffe4e6; --status-high-text:#a16207; --status-high-bg:#fef3c7;
+  --emergency-text:#991b1b; --emergency-bg:#fee2e2; --emergency-border:#fca5a5;
+  --page:linear-gradient(135deg,#d3f3ec,#cfe4fb); --shadow-card:0 8px 24px rgba(16,66,86,.07);
+  color-scheme:light;
+}
+html{background:var(--bg);font-family:'Poppins','Plus Jakarta Sans',system-ui,sans-serif}
+body{background:var(--page) fixed !important;min-height:100vh}
+input[type=date]{color-scheme:inherit}
+.tm-card{border-radius:1rem;border-color:var(--border-subtle);transition:box-shadow .25s,transform .25s var(--ease-smooth)}
+
+/* ---- sidebar & rangka ---- */
+.ux-sidebar{position:fixed;inset:0 auto 0 0;width:220px;z-index:45;background:var(--shell);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;padding:22px 14px;transition:transform .45s var(--ease-smooth);animation:uxSide .8s var(--ease-smooth) backwards}
+.ux-brand{font-weight:600;letter-spacing:.12em;padding:0 10px 30px;color:var(--text-primary)}
+.ux-brand small{display:block;font-size:10px;letter-spacing:.04em;color:var(--text-secondary);font-weight:400}
+.ux-nav{display:flex;align-items:center;gap:12px;padding:11px 14px;margin-bottom:6px;border-radius:12px;font-size:13px;color:var(--text-secondary);
+  position:relative;animation:uxNav .55s var(--ease-smooth) var(--d) backwards;transition:background .2s,color .2s,transform .2s}
+.ux-nav svg{width:17px;height:17px}
+.ux-nav:hover{color:var(--text-primary);transform:translateX(3px)}
+.ux-nav.is-active{background:var(--surface-subtle);color:var(--text-primary);font-weight:500;
+  box-shadow:inset 4px 0 0 var(--accent),inset 26px 0 26px -22px var(--accent)}
+.ux-nav.is-active svg{color:var(--accent)}
+.ux-side-foot{margin-top:auto;padding:0 12px;font-size:11px;color:var(--text-tertiary)}
+.ux-shell{margin-left:220px;background:var(--shell);min-height:100vh;transition:margin .45s var(--ease-smooth)}
+.ux-shell>header{background:color-mix(in srgb,var(--shell) 94%,transparent) !important}
+body.ux-closed .ux-sidebar{transform:translateX(-100%)}
+body.ux-closed .ux-shell{margin-left:0}
+.ux-icon-btn{width:38px;height:36px;display:grid;place-items:center;flex:none;border-radius:10px;background:var(--surface);
+  border:1px solid var(--border);color:var(--text-secondary);transition:transform .2s,color .2s}
+.ux-icon-btn:hover{color:var(--accent);transform:translateY(-1px)}
+.ux-icon-btn svg{width:17px;height:17px}
+[data-theme="dark"] .ux-sun,[data-theme="light"] .ux-moon{display:none}
+#btn-refresh,#btn-reset-filters{color:var(--on-accent)}
+
+.ux-welcome{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px}
+.ux-welcome h2{font-size:1.5rem;font-weight:600}
+.ux-welcome h2>span+span{font-weight:400;color:var(--text-secondary)}
+.ux-sim-chip{font-size:11px;padding:6px 12px;border-radius:99px;background:var(--status-high-bg);color:var(--status-high-text)}
+
+/* ---- grid utama ---- */
+.ux-grid{display:grid;gap:20px;grid-template-columns:minmax(0,1fr);align-items:start}
+.ux-side,.ux-content{display:flex;flex-direction:column;gap:20px;min-width:0}
+.ux-tiles{display:grid;gap:14px;grid-template-columns:repeat(auto-fit,minmax(180px,1fr))}
+@media(min-width:1200px){.ux-grid{grid-template-columns:300px minmax(0,1fr)}}
+@media(max-width:1199px){.ux-content{order:-1}}
+.ux-tile{padding:16px 18px;position:relative;overflow:hidden}
+.ux-tile:hover{transform:translateY(-4px)}
+.ux-tile-icon{display:block;width:20px;height:20px;color:var(--accent);margin-bottom:10px}
+.ux-tile-value{font-size:1.7rem;font-weight:600;line-height:1.35;font-variant-numeric:tabular-nums}
+.ux-tile-value #kpi-total{font-size:1.7rem !important}
+.ux-tile-value em{font-size:11px;font-style:normal;font-weight:400;color:var(--text-secondary)}
+
+/* ---- cincin status & bar kelas ---- */
+.ux-ring-wrap{position:relative;width:150px;margin:20px auto 12px}
+.ux-ring{width:100%;transform:rotate(-90deg);overflow:visible}
+.ux-ring circle{fill:none;stroke-width:9}
+.ux-ring-track{stroke:var(--track)}
+.ux-ring-value{stroke:url(#uxGrad);stroke-linecap:round;stroke-dasharray:100;stroke-dashoffset:100;
+  transition:stroke-dashoffset 1.4s var(--ease-smooth);filter:drop-shadow(0 0 6px rgba(45,212,191,.55))}
+.ux-ring-center{position:absolute;inset:0;display:grid;place-content:center;text-align:center}
+.ux-ring-center strong{font-size:1.6rem;font-weight:600}
+.ux-ring-center small{font-size:10px;color:var(--text-secondary)}
+.ux-classes{display:flex;flex-direction:column;gap:8px;padding:0 12px 12px}
+.ux-classes .kpi-strip-btn{background:var(--surface-subtle);border:0 !important;border-radius:12px}
+.ux-classes .kpi-strip-btn.is-highlighted{background:var(--accent-tint)}
+.ux-bar{display:block;height:4px;margin-top:6px;border-radius:9px;background:var(--track);overflow:hidden}
+.ux-bar i{display:block;height:100%;width:0;border-radius:9px;background:var(--cat-color);transition:width 1.2s var(--ease-smooth)}
+.kpi-strip-btn[data-highlight-series=motor]{--cat-color:var(--series-motor) !important}
+.kpi-strip-btn[data-highlight-series=mobil]{--cat-color:var(--series-mobil) !important}
+.kpi-strip-btn[data-highlight-series=bus]{--cat-color:var(--series-bus) !important}
+.kpi-strip-btn[data-highlight-series=truk]{--cat-color:var(--series-truk) !important}
+
+/* ---- banner beranimasi ---- */
+.ux-hero{position:relative;height:160px;flex:none;border-radius:1rem;overflow:hidden;color:#fff;
+  background:linear-gradient(115deg,#0f766e,#0e7490 45%,#1d4ed8)}
+.ux-hero-art{position:absolute;inset:0;width:100%;height:100%}
+.ux-orbs circle{fill:#5eead4;opacity:.28;animation:uxFloat 7s ease-in-out infinite alternate}
+.ux-orbs .o2{fill:#38bdf8;animation-delay:-3s}.ux-orbs .o3{fill:#fde68a;opacity:.55;animation-delay:-5s}
+.ux-lanes path{fill:none;stroke:#fff;stroke-width:3;stroke-linecap:round;stroke-dasharray:46 190;opacity:.6;animation:uxDrive 2.8s linear infinite}
+.ux-lanes path:nth-child(2){stroke:#fde68a;animation-duration:3.6s}
+.ux-lanes path:nth-child(3){stroke:#99f6e4;animation-duration:4.4s;animation-direction:reverse}
+.ux-hero-text{position:relative;height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:0 16px;
+  animation:uxUp .9s var(--ease-smooth) .9s backwards}
+.ux-hero-text h3{font-size:1.25rem;font-weight:600}
+.ux-hero-text p{font-size:12px;opacity:.9}
+.ux-hero-btn{margin-top:12px;font-size:12px;padding:7px 22px;border-radius:10px;background:rgba(255,255,255,.18);transition:background .2s,transform .2s}
+.ux-hero-btn:hover{background:rgba(255,255,255,.32);transform:translateY(-2px)}
+
+/* ---- baris riwayat ---- */
+#history-table-body tr{animation:uxUp .5s var(--ease-smooth) backwards}
+#history-table-body tr:hover{background:var(--surface-subtle)}
+#history-table-body tr:nth-child(2){animation-delay:50ms}#history-table-body tr:nth-child(3){animation-delay:100ms}
+#history-table-body tr:nth-child(4){animation-delay:150ms}#history-table-body tr:nth-child(5){animation-delay:200ms}
+#history-table-body tr:nth-child(n+6){animation-delay:250ms}
+
+.chip-btn.is-active{color:var(--on-accent)}
+.chip-btn[data-status=low].is-active{color:var(--status-low-text);border-color:currentColor}
+.chip-btn[data-status=normal].is-active{color:var(--status-normal-text);border-color:currentColor}
+.chip-btn[data-status=high].is-active{color:var(--status-high-text);border-color:currentColor}
+.chip-btn[data-status=heavy].is-active{color:var(--status-heavy-text);border-color:currentColor}
+.skeleton::after{opacity:.25}
+
+/* ---- animasi masuk ---- */
+.ux-in{animation:uxUp .75s var(--ease-smooth) var(--d,200ms) backwards}
+@keyframes uxUp{from{opacity:0;transform:translateY(22px) scale(.98)}}
+@keyframes uxSide{from{transform:translateX(-100%)}}
+@keyframes uxNav{from{opacity:0;transform:translateX(-60px)}}
+@keyframes uxDrive{to{stroke-dashoffset:-236}}
+@keyframes uxFloat{to{transform:translate(18px,16px)}}
+
+/* ---- transisi tema "cairan" ---- */
+::view-transition-old(root),::view-transition-new(root){animation:none;mix-blend-mode:normal}
+
+@media(max-width:767px){
+  .ux-sidebar,#ux-menu{display:none}
+  .ux-shell{margin-left:0}
+  .ux-hero{display:none}
+  .ux-tiles{grid-template-columns:1fr 1fr;gap:10px}
+  .ux-tiles>:last-child{grid-column:1/-1}
+}
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none !important;transition-duration:.01ms !important}
+}

@@ -43,6 +43,18 @@
     tick: '#636761',
   };
 
+  // Warna grafik mengikuti tema aktif (gelap / terang)
+  function syncChartColors() {
+    const css = getComputedStyle(document.documentElement);
+    const v = (name) => css.getPropertyValue(name).trim();
+    Object.assign(COLORS, {
+      total: v('--text-primary'), prediksi: v('--accent'), motor: v('--series-motor'),
+      mobil: v('--series-mobil'), bus: v('--series-bus'), truk: v('--series-truk'),
+      grid: v('--border-subtle'), tick: v('--text-secondary'), surface: v('--surface'), border: v('--border'),
+    });
+  }
+  syncChartColors();
+
   const STATUS_LABELS = {
     low: 'Sepi',
     normal: 'Lancar',
@@ -201,7 +213,7 @@
     };
 
     const el = document.createElement('div');
-    el.className = 'toast-item pointer-events-auto rounded-lg bg-white border border-[#E4E2DA] shadow-md px-3.5 py-2.5 text-xs font-medium text-[#181A18] flex items-center gap-2.5';
+    el.className = 'toast-item pointer-events-auto rounded-lg bg-[var(--surface)] border border-[var(--border)] shadow-md px-3.5 py-2.5 text-xs font-medium text-[var(--text-primary)] flex items-center gap-2.5';
     el.innerHTML = `
       <span class="w-2 h-2 rounded-full shrink-0" style="background:${dotColors[type] || dotColors.info}"></span>
       <span class="leading-snug">${escapeHtml(message)}</span>
@@ -1058,7 +1070,7 @@
     const deltaEl = $('#kpi-delta');
     deltaEl.textContent = `${arrow} ${sign}${delta.toFixed(1)}%`;
     deltaEl.className = `font-semibold ${
-      delta > 5 ? 'text-[#B91C1C]' : delta < -5 ? 'text-[#15803D]' : 'text-[#636761]'
+      delta > 5 ? 'text-[var(--status-heavy-text)]' : delta < -5 ? 'text-[var(--status-normal-text)]' : 'text-[var(--text-secondary)]'
     }`;
 
     const badge = $('#kpi-status-badge');
@@ -1116,7 +1128,7 @@
     const deltaEl = $('#pred-delta');
     deltaEl.textContent = `${sign}${delta.toFixed(1)}% vs saat ini`;
     deltaEl.className = `font-semibold ${
-      delta > 5 ? 'text-[#B91C1C]' : delta < -5 ? 'text-[#15803D]' : 'text-[#181A18]'
+      delta > 5 ? 'text-[var(--status-heavy-text)]' : delta < -5 ? 'text-[var(--status-normal-text)]' : 'text-[var(--text-primary)]'
     }`;
 
     $('#pred-confidence').textContent = `${target.confidence}%`;
@@ -1159,7 +1171,7 @@
         label: 'Total Aktual',
         data: [...hist.map((r) => r.total), ...padNulls],
         borderColor: hexToRgba(COLORS.total, totalAlpha),
-        backgroundColor: hexToRgba('#0F766E', totalAlpha * 0.055),
+        backgroundColor: hexToRgba(COLORS.prediksi, totalAlpha * 0.09),
         borderWidth: 2.2,
         tension: 0.34,
         pointRadius: state.range === '3h' ? 0 : 2.2,
@@ -1177,7 +1189,7 @@
         borderDash: [6, 5],
         tension: 0.32,
         pointRadius: 4,
-        pointBackgroundColor: '#FFFFFF',
+        pointBackgroundColor: COLORS.surface,
         pointBorderColor: COLORS.prediksi,
         pointBorderWidth: 2,
         pointHoverRadius: 6,
@@ -1262,11 +1274,11 @@
             legend: { display: false },
             tooltip: {
               enabled: true,
-              backgroundColor: '#FFFFFF',
-              borderColor: '#E4E2DA',
+              backgroundColor: COLORS.surface,
+              borderColor: COLORS.border,
               borderWidth: 1,
-              titleColor: '#181A18',
-              bodyColor: '#636761',
+              titleColor: COLORS.total,
+              bodyColor: COLORS.tick,
               padding: 12,
               cornerRadius: 8,
               boxPadding: 5,
@@ -1292,7 +1304,7 @@
           scales: {
             x: {
               grid: { display: false },
-              border: { color: '#E4E2DA' },
+              border: { color: COLORS.border },
               ticks: {
                 color: COLORS.tick,
                 maxTicksLimit: maxTicks,
@@ -1360,7 +1372,7 @@
           {
             data: nextValues,
             backgroundColor: [COLORS.motor, COLORS.mobil, COLORS.bus, COLORS.truk],
-            borderColor: isBar ? 'transparent' : '#FFFFFF',
+            borderColor: isBar ? 'transparent' : COLORS.surface,
             borderWidth: isBar ? 0 : 3,
             borderRadius: isBar ? 6 : 0,
             hoverOffset: isBar ? 0 : 5,
@@ -1375,11 +1387,11 @@
         plugins: {
           legend: { display: false },
           tooltip: {
-            backgroundColor: '#FFFFFF',
-            borderColor: '#E4E2DA',
+            backgroundColor: COLORS.surface,
+            borderColor: COLORS.border,
             borderWidth: 1,
-            titleColor: '#181A18',
-            bodyColor: '#636761',
+            titleColor: COLORS.total,
+            bodyColor: COLORS.tick,
             padding: 10,
             cornerRadius: 8,
             callbacks: {
@@ -1400,7 +1412,7 @@
           ? {
               x: {
                 grid: { display: false },
-                border: { color: '#E4E2DA' },
+                border: { color: COLORS.border },
                 ticks: { color: COLORS.tick, font: { family: '"Plus Jakarta Sans", sans-serif', size: 11 } },
               },
               y: {
@@ -1456,27 +1468,27 @@
         <tr
           data-record-id="${escapeHtml(r.id)}"
           tabindex="0"
-          class="cursor-pointer hover:bg-[#FAFAF7] transition-colors"
+          class="cursor-pointer hover:bg-[var(--surface-subtle)] transition-colors"
           role="button"
           aria-label="Lihat detail pukul ${escapeHtml(r.time)} tanggal ${escapeHtml(r.date)}"
         >
           <td class="px-5 py-3.5 whitespace-nowrap">
-            <div class="font-semibold text-[#181A18] tabular-nums">${escapeHtml(r.date)} <span class="text-[#0F766E]">${escapeHtml(r.time)}</span></div>
-            <div class="text-[11px] text-[#6E726B]">${escapeHtml(r.day_name)}</div>
+            <div class="font-semibold text-[var(--text-primary)] tabular-nums">${escapeHtml(r.date)} <span class="text-[var(--accent)]">${escapeHtml(r.time)}</span></div>
+            <div class="text-[11px] text-[var(--text-tertiary)]">${escapeHtml(r.day_name)}</div>
           </td>
-          <td class="px-3 py-3.5 text-right tabular-nums text-[#636761]">${formatNumber(r.motor)}</td>
-          <td class="px-3 py-3.5 text-right tabular-nums text-[#636761]">${formatNumber(r.mobil)}</td>
-          <td class="px-3 py-3.5 text-right tabular-nums text-[#636761]">${formatNumber(r.bus)}</td>
-          <td class="px-3 py-3.5 text-right tabular-nums text-[#636761]">${formatNumber(r.truk)}</td>
-          <td class="px-4 py-3.5 text-right tabular-nums font-bold text-[#181A18]">${formatNumber(r.total)}</td>
+          <td class="px-3 py-3.5 text-right tabular-nums text-[var(--text-secondary)]">${formatNumber(r.motor)}</td>
+          <td class="px-3 py-3.5 text-right tabular-nums text-[var(--text-secondary)]">${formatNumber(r.mobil)}</td>
+          <td class="px-3 py-3.5 text-right tabular-nums text-[var(--text-secondary)]">${formatNumber(r.bus)}</td>
+          <td class="px-3 py-3.5 text-right tabular-nums text-[var(--text-secondary)]">${formatNumber(r.truk)}</td>
+          <td class="px-4 py-3.5 text-right tabular-nums font-bold text-[var(--text-primary)]">${formatNumber(r.total)}</td>
           <td class="px-4 py-3.5 whitespace-nowrap">
             <span class="status-badge ${statusClass(st)}">
               <span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>
               ${escapeHtml(r.status_label || statusLabel(st))}
             </span>
           </td>
-          <td class="px-4 py-3.5 text-right tabular-nums text-xs text-[#636761] hidden xl:table-cell">${Number(r.fps || 0).toFixed(1)}</td>
-          <td class="px-5 py-3.5 text-xs text-[#636761] hidden lg:table-cell max-w-[220px] truncate">${escapeHtml(r.note || '—')}</td>
+          <td class="px-4 py-3.5 text-right tabular-nums text-xs text-[var(--text-secondary)] hidden xl:table-cell">${Number(r.fps || 0).toFixed(1)}</td>
+          <td class="px-5 py-3.5 text-xs text-[var(--text-secondary)] hidden lg:table-cell max-w-[220px] truncate">${escapeHtml(r.note || '—')}</td>
         </tr>`;
       })
       .join('');
@@ -1488,12 +1500,12 @@
         <button
           type="button"
           data-record-id="${escapeHtml(r.id)}"
-          class="text-left rounded-xl bg-white hover:bg-[#FAFAF7] border border-[#E4E2DA] p-4 transition-colors flex flex-col gap-3"
+          class="text-left rounded-xl bg-[var(--surface)] hover:bg-[var(--surface-subtle)] border border-[var(--border)] p-4 transition-colors flex flex-col gap-3"
         >
           <div class="flex items-start justify-between gap-2 w-full">
             <div>
-              <p class="text-sm font-bold text-[#181A18] tabular-nums">${escapeHtml(r.time)} <span class="text-xs font-normal text-[#6E726B]">· ${escapeHtml(r.date)}</span></p>
-              <p class="text-[11px] text-[#6E726B]">${escapeHtml(r.day_name)}</p>
+              <p class="text-sm font-bold text-[var(--text-primary)] tabular-nums">${escapeHtml(r.time)} <span class="text-xs font-normal text-[var(--text-tertiary)]">· ${escapeHtml(r.date)}</span></p>
+              <p class="text-[11px] text-[var(--text-tertiary)]">${escapeHtml(r.day_name)}</p>
             </div>
             <span class="status-badge ${statusClass(st)}">
               <span class="w-1.5 h-1.5 rounded-full" style="background:${statusDotColor(st)}"></span>
@@ -1501,14 +1513,14 @@
             </span>
           </div>
           <div class="flex items-baseline justify-between gap-2">
-            <span class="text-xs text-[#636761]">Kendaraan / 15 mnt</span>
-            <span class="text-xl font-bold text-[#181A18] tabular-nums">${formatNumber(r.total)}</span>
+            <span class="text-xs text-[var(--text-secondary)]">Kendaraan / 15 mnt</span>
+            <span class="text-xl font-bold text-[var(--text-primary)] tabular-nums">${formatNumber(r.total)}</span>
           </div>
-          <div class="grid grid-cols-4 divide-x divide-[#ECEAE3] text-[11px] tabular-nums pt-2.5 border-t border-[#ECEAE3]">
-            <div class="pr-1.5"><span class="text-[#6E726B] block">Motor</span><strong class="text-[#0F766E] font-semibold">${formatNumber(r.motor)}</strong></div>
-            <div class="px-1.5"><span class="text-[#6E726B] block">Mobil</span><strong class="text-[#334155] font-semibold">${formatNumber(r.mobil)}</strong></div>
-            <div class="px-1.5"><span class="text-[#6E726B] block">Bus</span><strong class="text-[#D97706] font-semibold">${formatNumber(r.bus)}</strong></div>
-            <div class="pl-1.5"><span class="text-[#6E726B] block">Truk</span><strong class="text-[#7C2D12] font-semibold">${formatNumber(r.truk)}</strong></div>
+          <div class="grid grid-cols-4 divide-x divide-[var(--track)] text-[11px] tabular-nums pt-2.5 border-t border-[var(--track)]">
+            <div class="pr-1.5"><span class="text-[var(--text-tertiary)] block">Motor</span><strong class="text-[var(--accent)] font-semibold">${formatNumber(r.motor)}</strong></div>
+            <div class="px-1.5"><span class="text-[var(--text-tertiary)] block">Mobil</span><strong class="text-[var(--series-mobil)] font-semibold">${formatNumber(r.mobil)}</strong></div>
+            <div class="px-1.5"><span class="text-[var(--text-tertiary)] block">Bus</span><strong class="text-[var(--series-bus)] font-semibold">${formatNumber(r.bus)}</strong></div>
+            <div class="pl-1.5"><span class="text-[var(--text-tertiary)] block">Truk</span><strong class="text-[var(--series-truk)] font-semibold">${formatNumber(r.truk)}</strong></div>
           </div>
         </button>`;
       })
@@ -1530,24 +1542,24 @@
     const totIcon = $('#sort-icon-total');
     if (state.sort === 'timestamp_asc') {
       tIcon.textContent = '↑';
-      tIcon.className = 'text-[#0F766E]';
+      tIcon.className = 'text-[var(--accent)]';
       totIcon.textContent = '↕';
-      totIcon.className = 'text-[#6E726B]';
+      totIcon.className = 'text-[var(--text-tertiary)]';
     } else if (state.sort === 'timestamp_desc') {
       tIcon.textContent = '↓';
-      tIcon.className = 'text-[#0F766E]';
+      tIcon.className = 'text-[var(--accent)]';
       totIcon.textContent = '↕';
-      totIcon.className = 'text-[#6E726B]';
+      totIcon.className = 'text-[var(--text-tertiary)]';
     } else if (state.sort === 'total_asc') {
       tIcon.textContent = '↕';
-      tIcon.className = 'text-[#6E726B]';
+      tIcon.className = 'text-[var(--text-tertiary)]';
       totIcon.textContent = '↑';
-      totIcon.className = 'text-[#0F766E]';
+      totIcon.className = 'text-[var(--accent)]';
     } else {
       tIcon.textContent = '↕';
-      tIcon.className = 'text-[#6E726B]';
+      tIcon.className = 'text-[var(--text-tertiary)]';
       totIcon.textContent = '↓';
-      totIcon.className = 'text-[#0F766E]';
+      totIcon.className = 'text-[var(--accent)]';
     }
   }
 
@@ -1605,8 +1617,8 @@
     const label = $('#countdown-label');
     if (label) {
       label.textContent = state.autoRefresh ? `${state.countdown}s` : 'Jeda';
-      label.classList.toggle('text-[#0F766E]', state.autoRefresh);
-      label.classList.toggle('text-[#636761]', !state.autoRefresh);
+      label.classList.toggle('text-[var(--accent)]', state.autoRefresh);
+      label.classList.toggle('text-[var(--text-secondary)]', !state.autoRefresh);
     }
     $('#icon-auto-pause')?.classList.toggle('hidden', !state.autoRefresh);
     $('#icon-auto-play')?.classList.toggle('hidden', state.autoRefresh);
@@ -1643,9 +1655,9 @@
     const setActive = (id) => {
       links.forEach((link) => {
         const active = link.dataset.navTarget === id;
-        link.classList.toggle('text-[#0F766E]', active);
+        link.classList.toggle('text-[var(--accent)]', active);
         link.classList.toggle('font-semibold', active);
-        link.classList.toggle('text-[#636761]', !active);
+        link.classList.toggle('text-[var(--text-secondary)]', !active);
         link.classList.toggle('font-medium', !active);
       });
     };
@@ -1942,6 +1954,14 @@
   // =========================================================================
   // Init
   // =========================================================================
+  document.addEventListener('tm:theme', () => {
+    syncChartColors();
+    if (trendChart) { trendChart.destroy(); trendChart = null; }
+    if (compChart) { compChart.destroy(); compChart = null; }
+    renderTrendChart();
+    renderCompositionChart();
+  });
+
   function init() {
     initAllSegmentedThumbs();
     bindEvents();
