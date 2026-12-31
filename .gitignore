@@ -221,3 +221,43 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Virtual environments & caches (explicit)
+.venv/
+venv/
+__pycache__/
+.env
+
+# Editor & OS caches
+.vscode/
+.idea/
+*.swp
+*.swo
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Local SQLite database (auto-generated & seeded on first run)
+*.db
+*.sqlite
+*.sqlite3
+*.db-journal
+*.db-wal
+*.db-shm
+
+# Large video & dataset files (>50 MB) — use Git LFS or local storage
+*.mp4
+*.avi
+*.mov
+*.mkv
+*.webm
+*.flv
+*.wmv
+*.zip
+*.tar.gz
+*.7z
+*.parquet
+*.feather
+# Exception: keep placeholder folder files
+!web/static/videos/.gitkeep
+
