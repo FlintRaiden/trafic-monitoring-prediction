@@ -128,9 +128,9 @@ class Config:
     # Polling frontend (10 detik agar ringan)
     REFRESH_INTERVAL_SEC: int = int(os.getenv("REFRESH_INTERVAL_SEC", "10"))
 
-    # Agregasi per 15 menit & horizon prediksi (+15, +30, +45 menit) sesuai Traffic.csv
+    # Agregasi per 15 menit & horizon prediksi (0, 15, 30, 60 menit) sesuai xgb_lalin.joblib
     AGGREGATION_INTERVAL_SEC: int = int(os.getenv("AGGREGATION_INTERVAL_SEC", "900"))
-    PREDICTION_HORIZONS: list[int] = [15, 30, 45]
+    PREDICTION_HORIZONS: list[int] = [15, 30, 60]
     SEED_INTERVALS_15M: int = int(os.getenv("SEED_INTERVALS_15M", "192"))
 
     # Stream & ATCS Bandung (Simpang Lima — Jl. Asia Afrika)
@@ -173,9 +173,12 @@ class Config:
     YOLO_CONFIDENCE: float = float(os.getenv("YOLO_CONFIDENCE", "0.35"))
     YOLO_IMGSZ: int = int(os.getenv("YOLO_IMGSZ", "416"))
 
-    # Model XGBoost (belum tersedia di repo -> default False / Baseline)
-    XGB_MODEL_PATH: str = os.getenv("XGB_MODEL_PATH", "models/xgb_traffic.json")
-    USE_TRAINED_MODEL: bool = os.getenv("USE_TRAINED_MODEL", "false").lower() in {
+    # Model XGBoost terlatih (xgb_lalin.joblib di root repo)
+    XGB_MODEL_PATH: str = os.getenv(
+        "XGB_MODEL_PATH",
+        str(REPO_ROOT / "xgb_lalin.joblib"),
+    )
+    USE_TRAINED_MODEL: bool = os.getenv("USE_TRAINED_MODEL", "true").lower() in {
         "1",
         "true",
         "yes",
@@ -272,6 +275,20 @@ def get_yolo_training_metrics() -> dict | None:
         return None
 
 
+def get_xgb_training_metrics() -> dict:
+    """Metrik evaluasi asli XGBoost dari xgboost.ipynb (split kronologis 80/20 Traffic.csv)."""
+    return {
+        "source_file": "xgboost.ipynb",
+        "dataset": "Traffic.csv (80/20 kronologis, balanced sample weight)",
+        "horizons": {
+            "0": {"accuracy": 0.997, "f1": 0.997, "baseline_accuracy": None, "baseline_f1": None},
+            "15": {"accuracy": 0.719, "f1": 0.607, "baseline_accuracy": 0.681, "baseline_f1": 0.529},
+            "30": {"accuracy": 0.704, "f1": 0.583, "baseline_accuracy": 0.623, "baseline_f1": 0.464},
+            "60": {"accuracy": 0.721, "f1": 0.609, "baseline_accuracy": 0.564, "baseline_f1": 0.392},
+        },
+    }
+
+
 def get_public_camera_config() -> dict:
     """Kembalikan konfigurasi kamera aman (tanpa kredensial/token) ke client."""
     fallback_file = BASE_DIR / "static" / Config.FALLBACK_VIDEO_REL
@@ -340,8 +357,10 @@ def get_public_camera_config() -> dict:
             "training_metrics": get_yolo_training_metrics(),
         },
         "xgboost": {
-            "model_path": Config.XGB_MODEL_PATH,
+            "model_path": "xgb_lalin.joblib",
             "use_trained_model": Config.USE_TRAINED_MODEL,
+            "horizons": [0, 15, 30, 60],
+            "training_metrics": get_xgb_training_metrics(),
         },
         "camera_info": Config.CAMERA_INFO,
     }

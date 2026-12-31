@@ -350,9 +350,20 @@
               {% endif %}
             </div>
             <div>
-              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Model Prediksi</p>
-              <p class="text-[#636761] mt-0.5">
-                Baseline 15 menit (menunggu file XGBoost di <code class="text-[#0F766E]">models/xgb_traffic.json</code>).
+              <p class="text-[#6E726B] uppercase tracking-wider text-[10px] font-semibold">Model Prediksi (XGBoost)</p>
+              {% set xm = camera_config.xgboost.training_metrics %}
+              <p class="text-[#181A18] mt-0.5 tabular-nums">
+                <code class="text-[#0F766E]">{{ camera_config.xgboost.model_path }}</code>
+                {% if xm and xm.horizons %}
+                <span class="block text-[11px] text-[#636761] mt-0.5">
+                  +0m: Acc {{ "%.1f"|format(xm.horizons['0'].accuracy * 100) }}% / F1 {{ "%.3f"|format(xm.horizons['0'].f1) }} ·
+                  +15m: {{ "%.1f"|format(xm.horizons['15'].accuracy * 100) }}% / {{ "%.3f"|format(xm.horizons['15'].f1) }}
+                </span>
+                <span class="block text-[11px] text-[#636761]">
+                  +30m: {{ "%.1f"|format(xm.horizons['30'].accuracy * 100) }}% / {{ "%.3f"|format(xm.horizons['30'].f1) }} ·
+                  +60m: {{ "%.1f"|format(xm.horizons['60'].accuracy * 100) }}% / {{ "%.3f"|format(xm.horizons['60'].f1) }}
+                </span>
+                {% endif %}
               </p>
             </div>
           </div>
@@ -473,12 +484,12 @@
               <span id="predict-model-label" class="text-[11px] font-medium text-[#636761] truncate">Baseline</span>
             </div>
 
-            <!-- Segmented Control (+15 / +30 / +45 Menit) -->
+            <!-- Segmented Control (+15 / +30 / +60 Menit) -->
             <div class="segmented-group w-full" data-segmented="predict-horizon" role="group" aria-label="Pilih rentang prediksi menit">
               <span class="segmented-thumb" aria-hidden="true"></span>
               <button type="button" data-value="15" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="true">+15 Mnt</button>
               <button type="button" data-value="30" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="false">+30 Mnt</button>
-              <button type="button" data-value="45" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="false">+45 Mnt</button>
+              <button type="button" data-value="60" class="segmented-btn flex-1 touch-target py-2 text-xs rounded-md" aria-pressed="false">+60 Mnt</button>
             </div>
           </div>
 

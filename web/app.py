@@ -21,7 +21,7 @@ if str(WEB_DIR) not in sys.path:
 
 from config import Config, get_public_camera_config
 from database import get_current_traffic, get_history_traffic, get_stats, init_db
-from services.model_service import predict_traffic
+from services.model_service import get_xgb_status, predict_traffic
 from services.yolo_service import (
     acquire_camera_reader,
     generate_mjpeg_from_reader,
@@ -112,6 +112,7 @@ def create_app() -> Flask:
                 "stream_mode": Config.STREAM_MODE,
                 "database": get_stats(),
                 "yolo": get_yolo_status(),
+                "xgboost": get_xgb_status(),
             }
         )
 
@@ -165,12 +166,21 @@ def create_app() -> Flask:
     def api_traffic_predict():
         try:
             horizon_raw = request.args.get("horizon", "15")
-            horizon = int(horizon_raw) if horizon_raw.isdigit() else 0
-            if horizon not in {15, 30, 45}:
+            if not horizon_raw.isdigit():
                 return (
                     jsonify(
                         {
-                            "error": "Parameter 'horizon' hanya mendukung nilai 15, 30, atau 45 (menit)."
+                            "error": "Parameter 'horizon' hanya mendukung nilai 0, 15, 30, atau 60 (menit)."
+                        }
+                    ),
+                    400,
+                )
+            horizon = int(horizon_raw)
+            if horizon not in {0, 15, 30, 60}:
+                return (
+                    jsonify(
+                        {
+                            "error": "Parameter 'horizon' hanya mendukung nilai 0, 15, 30, atau 60 (menit)."
                         }
                     ),
                     400,

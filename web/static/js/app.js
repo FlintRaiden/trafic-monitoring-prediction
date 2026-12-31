@@ -55,7 +55,7 @@
   const state = {
     date: '',
     range: '24h', // 3h | 12h | 24h (interval 15 menit)
-    horizon: 15, // 15 | 30 | 45 (menit)
+    horizon: 15, // 15 | 30 | 60 (menit)
     statusFilter: '',
     search: '',
     sort: 'timestamp_desc',
@@ -1099,7 +1099,7 @@
     const target = res.target;
     if (!target) return;
 
-    const isXgb = res.model_status === 'xgboost';
+    const isXgb = res.model_status === 'xgboost' || res.model_source === 'XGBoost';
     $('#predict-model-label').textContent = isXgb ? 'XGBoost' : 'Baseline';
     $('#pred-target-time').textContent = `${target.time} (${target.day_name})`;
     animateCount($('#pred-total'), state.prevKpi.predTotal, target.total, 400);

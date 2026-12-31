@@ -1,32 +1,44 @@
-"""Adapter prediksi jangka pendek interval 15 menit (+15, +30, +45 menit) — XGBoost.
+"""Adapter prediksi lalu lintas XGBoost (`xgb_lalin.joblib`) untuk horizon 0/15/30/60 menit.
 
-Kompatibel dengan struktur fitur `Traffic.csv` / `TrafficTwoMonth.csv`:
-    Time, Date, Day of the week, CarCount, BikeCount, BusCount, TruckCount, Total
-    -> target `Traffic Situation` (`low` | `normal` | `heavy` | `high`)
+Struktur bundle `xgb_lalin.joblib`:
+    - `models`: `{0: XGBClassifier, 15: XGBClassifier, 30: XGBClassifier, 60: XGBClassifier}`
+    - `kolom` : 13 fitur dengan urutan eksak
+    - `kelas` : urutan label kelas (digunakan langsung dari bundle)
 
-Aturan kejujuran label:
-- Karena file model XGBoost belum tersedia di repo, `USE_TRAINED_MODEL = False`
-  dan output tetap berlabel `"baseline"`.
-- Bahkan jika `USE_TRAINED_MODEL = True`, status HANYA berubah menjadi `"xgboost"`
-  bila file model benar-benar berhasil dimuat & menghasilkan prediksi.
+Catatan:
+- `Total = CarCount + BikeCount + BusCount + TruckCount` (`Ambulance` terpisah, tidak masuk XGBoost).
+- `*_lag1` diambil dari baris 15 menit sebelumnya (`t - 15m`), bukan baris terbaru.
+- Fallback jujur ke `"Baseline"` hanya jika file tidak ada, gagal dimuat, atau riwayat < 2 baris.
 """
 
 from __future__ import annotations
 
 import logging
 import math
+import threading
+import warnings
 from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from config import REPO_ROOT, Config, classify_density, get_status_label
+from config import (
+    REPO_ROOT,
+    Config,
+    classify_density,
+    get_status_label,
+    get_xgb_training_metrics,
+)
 from database import DAY_EN, HARI_ID, _interval_15m_base_volume, get_recent_records
 
 logger = logging.getLogger(__name__)
 
+VALID_HORIZONS = (0, 15, 30, 60)
+
 USE_TRAINED_MODEL: bool = Config.USE_TRAINED_MODEL
 MODEL_PATH: str = Config.XGB_MODEL_PATH
-_CACHED_MODEL: Any = None
+_CACHED_MODEL: dict[str, Any] | None = None
+_MODEL_LOAD_ERROR: str | None = None
+_MODEL_LOCK = threading.Lock()
 
 
 def _resolve_model_path(path_str: str | None = None) -> Path:
@@ -36,122 +48,172 @@ def _resolve_model_path(path_str: str | None = None) -> Path:
     return p
 
 
-def _load_xgb_model() -> tuple[Any | None, str | None]:
-    """Lazy-load model XGBoost (`.json` / `.pkl` / `.joblib`)."""
-    global _CACHED_MODEL
-    if _CACHED_MODEL is not None:
-        return _CACHED_MODEL, None
-
-    model_path = _resolve_model_path()
-    if not model_path.is_file():
-        return None, "File model XGBoost belum tersedia."
-
-    suffix = model_path.suffix.lower()
-    try:
-        if suffix == ".json":
-            import xgboost as xgb  # type: ignore
-
-            booster = xgb.XGBRegressor()
-            booster.load_model(str(model_path))
-            _CACHED_MODEL = booster
+def _load_xgb_bundle() -> tuple[dict[str, Any] | None, str | None]:
+    """Lazy-load & cache thread-safe `xgb_lalin.joblib` menggunakan joblib."""
+    global _CACHED_MODEL, _MODEL_LOAD_ERROR
+    with _MODEL_LOCK:
+        if _CACHED_MODEL is not None:
             return _CACHED_MODEL, None
-        if suffix in {".pkl", ".joblib"}:
+
+        model_path = _resolve_model_path()
+        if not model_path.is_file():
+            _MODEL_LOAD_ERROR = f"File model XGBoost tidak ditemukan ({model_path.name})."
+            return None, _MODEL_LOAD_ERROR
+
+        try:
             import joblib  # type: ignore
 
-            _CACHED_MODEL = joblib.load(str(model_path))
+            with warnings.catch_warnings():
+                warnings.simplefilter("ignore", UserWarning)
+                bundle = joblib.load(str(model_path))
+
+            if (
+                not isinstance(bundle, dict)
+                or "models" not in bundle
+                or "kolom" not in bundle
+                or "kelas" not in bundle
+            ):
+                _MODEL_LOAD_ERROR = "Struktur bundle xgb_lalin.joblib tidak valid."
+                return None, _MODEL_LOAD_ERROR
+
+            _CACHED_MODEL = bundle
+            _MODEL_LOAD_ERROR = None
             return _CACHED_MODEL, None
-        return None, f"Format model '{suffix}' belum didukung."
-    except ImportError:
-        return None, "Paket xgboost/joblib belum terpasang."
-    except Exception:
-        logger.exception("Gagal memuat model XGBoost dari %s", model_path)
-        return None, "Model XGBoost gagal dimuat."
+        except ImportError:
+            _MODEL_LOAD_ERROR = "Paket joblib/xgboost belum terpasang."
+            return None, _MODEL_LOAD_ERROR
+        except Exception:
+            logger.exception("Gagal memuat model XGBoost dari %s", model_path)
+            _MODEL_LOAD_ERROR = "Model XGBoost gagal dimuat."
+            return None, _MODEL_LOAD_ERROR
+
+
+def get_xgb_status() -> dict[str, Any]:
+    """Status ketersediaan & metadata model XGBoost untuk /api/health & Info Sistem."""
+    model_path = _resolve_model_path()
+    bundle = None
+    load_err = None
+    if USE_TRAINED_MODEL:
+        bundle, load_err = _load_xgb_bundle()
+
+    loaded = bundle is not None
+    return {
+        "model_path": "xgb_lalin.joblib",
+        "model_file_exists": model_path.is_file(),
+        "use_trained_model": USE_TRAINED_MODEL,
+        "loaded": loaded,
+        "model_source": "XGBoost" if loaded else "Baseline",
+        "horizons": sorted(int(k) for k in bundle["models"].keys()) if loaded else list(VALID_HORIZONS),
+        "classes": [str(c) for c in bundle["kelas"]] if loaded else [],
+        "feature_count": len(bundle["kolom"]) if loaded else 13,
+        "training_metrics": get_xgb_training_metrics(),
+        "error": load_err,
+    }
+
+
+def _row_vehicle_counts(row: dict[str, Any]) -> tuple[int, int, int, int, int]:
+    """Ambil (CarCount, BikeCount, BusCount, TruckCount, Total tanpa Ambulance)."""
+    car = int(row.get("mobil", 0))
+    bike = int(row.get("motor", 0))
+    bus = int(row.get("bus", 0))
+    truck = int(row.get("truk", 0))
+    total = car + bike + bus + truck
+    return car, bike, bus, truck, total
 
 
 def build_xgb_features(
     recent_records: list[dict[str, Any]],
     target_dt: datetime,
-    horizon_min: int,
+    horizon_min: int = 15,
 ) -> dict[str, Any]:
-    """Bangun fitur kompatibel `Traffic.csv` / `TrafficTwoMonth.csv` + lag 15-menit."""
+    """Bangun 13 fitur eksak sesuai `xgboost.ipynb` / `xgb_lalin.joblib`.
+
+    - `recent_records` wajib urut kronologis lama -> baru minimal 2 baris.
+    - `latest = recent_records[-1]`, `lag1 = recent_records[-2]`.
+    """
     latest = recent_records[-1] if recent_records else {}
-    totals = [float(r["total"]) for r in recent_records]
-    last_val = totals[-1] if totals else 0.0
+    prev = recent_records[-2] if len(recent_records) >= 2 else latest
 
-    def lag(k: int) -> float:
-        return totals[-k] if len(totals) >= k else last_val
+    car, bike, bus, truck, total = _row_vehicle_counts(latest)
+    car_l1, bike_l1, bus_l1, truck_l1, total_l1 = _row_vehicle_counts(prev)
 
-    window_4 = totals[-4:] if totals else [0.0]   # 1 jam (4 × 15m)
-    window_12 = totals[-12:] if totals else [0.0] # 3 jam (12 × 15m)
-    mean_4 = sum(window_4) / len(window_4)
-    mean_12 = sum(window_12) / len(window_12)
+    jam = target_dt.hour + target_dt.minute / 60.0
+    jam_sin = math.sin(2.0 * math.pi * jam / 24.0)
+    jam_cos = math.cos(2.0 * math.pi * jam / 24.0)
+    hari = int(target_dt.weekday())
 
     return {
-        # Kolom inti Traffic.csv / TrafficTwoMonth.csv
-        "Time": target_dt.strftime("%I:%M:%S %p"),
-        "Date": int(target_dt.day),
-        "Day of the week": DAY_EN[target_dt.weekday()],
-        "CarCount": int(latest.get("mobil", 0)),
-        "BikeCount": int(latest.get("motor", 0)),
-        "BusCount": int(latest.get("bus", 0)),
-        "TruckCount": int(latest.get("truk", 0)),
-        "Total": int(latest.get("total", 0)),
-        # Fitur deret waktu tambahan untuk prediksi multi-horizon
-        "hour": int(target_dt.hour),
-        "minute": int(target_dt.minute),
-        "weekday": int(target_dt.weekday()),
-        "is_weekend": 1 if target_dt.weekday() >= 5 else 0,
-        "lag_1": lag(1),
-        "lag_2": lag(2),
-        "lag_3": lag(3),
-        "lag_4": lag(4),
-        "rolling_mean_4": round(mean_4, 2),
-        "rolling_mean_12": round(mean_12, 2),
+        "CarCount": car,
+        "BikeCount": bike,
+        "BusCount": bus,
+        "TruckCount": truck,
+        "Total": total,
+        "jam_sin": jam_sin,
+        "jam_cos": jam_cos,
+        "hari": hari,
+        "CarCount_lag1": car_l1,
+        "BikeCount_lag1": bike_l1,
+        "BusCount_lag1": bus_l1,
+        "TruckCount_lag1": truck_l1,
+        "Total_lag1": total_l1,
+        # Metadata bantu kompatibilitas UI/inspeksi
+        "Day of the week": DAY_EN[hari],
         "horizon_min": int(horizon_min),
     }
 
 
-def _run_xgb_inference(
-    model: Any,
+def _run_xgb_classification(
+    bundle: dict[str, Any],
     recent_records: list[dict[str, Any]],
     base_dt: datetime,
     step_minutes: list[int],
-) -> list[int]:
-    """Jalankan inferensi numeric features ke model XGBoost."""
-    numeric_cols = [
-        "Date",
-        "CarCount",
-        "BikeCount",
-        "BusCount",
-        "TruckCount",
-        "Total",
-        "hour",
-        "minute",
-        "weekday",
-        "is_weekend",
-        "lag_1",
-        "lag_2",
-        "lag_3",
-        "lag_4",
-        "rolling_mean_4",
-        "rolling_mean_12",
-        "horizon_min",
-    ]
-    rows = []
-    for step in step_minutes:
-        target_dt = base_dt + timedelta(minutes=step)
-        feat = build_xgb_features(recent_records, target_dt, step)
-        rows.append([float(feat[c]) for c in numeric_cols])
+) -> list[dict[str, Any]]:
+    """Jalankan `model.predict(df)` & `model.predict_proba(df)` per horizon."""
+    import pandas as pd  # type: ignore
 
-    preds = model.predict(rows)
-    return [max(1, int(round(float(v)))) for v in preds]
+    models: dict[int, Any] = bundle["models"]
+    kolom: list[str] = list(bundle["kolom"])
+    kelas: list[str] = [str(c) for c in bundle["kelas"]]
+
+    results: list[dict[str, Any]] = []
+    for step in step_minutes:
+        model = models.get(step)
+        if model is None:
+            raise KeyError(f"Horizon {step} tidak ada di xgb_lalin.joblib")
+
+        target_dt = base_dt + timedelta(minutes=step)
+        # Gunakan base_dt untuk fitur waktu slot saat ini (sesuai training xgboost.ipynb)
+        feat = build_xgb_features(recent_records, base_dt, step)
+        df = pd.DataFrame([[feat[col] for col in kolom]], columns=kolom)
+
+        pred_idx = int(model.predict(df)[0])
+        pred_label = kelas[pred_idx]
+
+        probs_raw = model.predict_proba(df)[0]
+        probabilities = {
+            kelas[i]: round(float(probs_raw[i]), 4) for i in range(len(kelas))
+        }
+        confidence_pct = int(round(max(probabilities.values()) * 100))
+
+        results.append(
+            {
+                "step_minutes": step,
+                "target_dt": target_dt,
+                "kepadatan": pred_label,
+                "confidence": confidence_pct,
+                "probabilities": probabilities,
+            }
+        )
+    return results
 
 
 def predict_traffic(horizon: int = 15) -> dict[str, Any]:
-    """Prediksi lalu lintas jangka pendek +15, +30, atau +45 menit."""
-    valid_horizons = {15, 30, 45}
-    horizon_min = horizon if horizon in valid_horizons else 15
-    step_minutes = list(range(15, horizon_min + 1, 15))
+    """Prediksi lalu lintas untuk horizon `0`, `15`, `30`, atau `60` menit."""
+    horizon_min = horizon if horizon in VALID_HORIZONS else 15
+    if horizon_min == 0:
+        step_minutes = [0]
+    else:
+        step_minutes = [h for h in (15, 30, 60) if h <= horizon_min]
 
     recent = get_recent_records(limit=96)
     now_dt = datetime.now().replace(second=0, microsecond=0)
@@ -160,13 +222,13 @@ def predict_traffic(horizon: int = 15) -> dict[str, Any]:
         db_dt = datetime.strptime(last_record["timestamp"], "%Y-%m-%d %H:%M:%S")
         is_dummy = last_record.get("source") in {"simulasi", "seed_dummy", "empty"}
         base_dt = now_dt if is_dummy else db_dt
-        current_total = int(last_record["total"])
+        _, _, _, _, current_total = _row_vehicle_counts(last_record)
     else:
         base_dt = now_dt
         current_total = 0
 
     tail_16 = recent[-16:] if recent else []
-    sum_total = sum(r["total"] for r in tail_16)
+    sum_total = sum(_row_vehicle_counts(r)[4] for r in tail_16)
     if sum_total > 0:
         motor_share = sum(r["motor"] for r in tail_16) / sum_total
         bus_share = sum(r["bus"] for r in tail_16) / sum_total
@@ -174,55 +236,71 @@ def predict_traffic(horizon: int = 15) -> dict[str, Any]:
     else:
         motor_share, bus_share, truk_share = 0.29, 0.09, 0.11
 
-    tail_4 = [r["total"] for r in recent[-4:]] if recent else []
-    tail_12 = [r["total"] for r in recent[-12:]] if recent else []
+    tail_4 = [_row_vehicle_counts(r)[4] for r in recent[-4:]] if recent else []
+    tail_12 = [_row_vehicle_counts(r)[4] for r in recent[-12:]] if recent else []
     avg_4 = (sum(tail_4) / len(tail_4)) if tail_4 else current_total
     avg_12 = (sum(tail_12) / len(tail_12)) if tail_12 else max(1, current_total)
     momentum = max(0.76, min(1.28, avg_4 / avg_12 if avg_12 > 0 else 1.0))
 
+    # Coba XGBoost hanya jika diaktifkan & tersedia minimal 2 slot kronologis
     used_trained_model = False
     fallback_reason: str | None = None
-    xgb_totals: list[int] | None = None
+    xgb_results: list[dict[str, Any]] | None = None
+    bundle_classes: list[str] = []
+    bundle_cols: list[str] = []
 
-    if USE_TRAINED_MODEL:
-        model, load_err = _load_xgb_model()
-        if model is None:
+    if not USE_TRAINED_MODEL:
+        fallback_reason = "Mode baseline aktif (USE_TRAINED_MODEL=False)."
+    elif len(recent) < 2:
+        fallback_reason = "Riwayat data < 2 slot 15 menit (lag1 belum tersedia)."
+    else:
+        bundle, load_err = _load_xgb_bundle()
+        if bundle is None:
             fallback_reason = load_err or "Model XGBoost tidak tersedia."
         else:
+            bundle_classes = [str(c) for c in bundle["kelas"]]
+            bundle_cols = [str(c) for c in bundle["kolom"]]
             try:
-                xgb_totals = _run_xgb_inference(model, recent, base_dt, step_minutes)
-                used_trained_model = len(xgb_totals) == len(step_minutes)
+                xgb_results = _run_xgb_classification(
+                    bundle, recent, base_dt, step_minutes
+                )
+                used_trained_model = len(xgb_results) == len(step_minutes)
             except Exception:
                 logger.exception("Inferensi XGBoost gagal; fallback ke baseline.")
                 fallback_reason = "Inferensi XGBoost gagal dijalankan."
                 used_trained_model = False
-                xgb_totals = None
-    else:
-        fallback_reason = "File model XGBoost belum tersedia di repo."
+                xgb_results = None
 
     predictions: list[dict[str, Any]] = []
     for idx, step in enumerate(step_minutes):
         target_dt = base_dt + timedelta(minutes=step)
 
-        if used_trained_model and xgb_totals is not None:
-            pred_total = xgb_totals[idx]
+        # Estimasi jumlah kendaraan per kelas untuk grafik & kartu angka
+        if step == 0 and recent:
+            car, bike, bus, truck, pred_total = _row_vehicle_counts(recent[-1])
         else:
             profile_base, _ = _interval_15m_base_volume(target_dt)
             anchor = 0.60 * avg_4 + 0.40 * profile_base if tail_4 else profile_base
             decay = 0.78 ** (step / 15.0)
-            cycle_shift = 1.0 + 0.05 * math.sin((step / 45.0) * math.pi)
-            pred_total = max(
+            cycle_shift = 1.0 + 0.05 * math.sin((step / 60.0) * math.pi)
+            est_total = max(
                 10, int(round(anchor * (1.0 + (momentum - 1.0) * decay) * cycle_shift))
             )
+            bike = max(2, int(round(est_total * motor_share)))
+            bus = max(1, int(round(est_total * bus_share)))
+            truck = max(1, int(round(est_total * truk_share)))
+            car = max(2, est_total - bike - bus - truck)
+            pred_total = bike + car + bus + truck
 
-        motor = max(2, int(round(pred_total * motor_share)))
-        bus = max(1, int(round(pred_total * bus_share)))
-        truk = max(1, int(round(pred_total * truk_share)))
-        mobil = max(2, pred_total - motor - bus - truk)
-        pred_total = motor + mobil + bus + truk
-
-        confidence = max(72, min(93, int(round(92 - step * 0.35))))
-        kepadatan = classify_density(pred_total)
+        if used_trained_model and xgb_results is not None:
+            xr = xgb_results[idx]
+            kepadatan = xr["kepadatan"]
+            confidence = xr["confidence"]
+            probabilities = xr["probabilities"]
+        else:
+            kepadatan = classify_density(pred_total)
+            confidence = max(70, min(93, int(round(92 - step * 0.3))))
+            probabilities = None
 
         predictions.append(
             {
@@ -233,16 +311,17 @@ def predict_traffic(horizon: int = 15) -> dict[str, Any]:
                 "day_name": HARI_ID[target_dt.weekday()],
                 "label_short": target_dt.strftime("%H:%M"),
                 "label_full": f"{target_dt.strftime('%d/%m')} {target_dt.strftime('%H:%M')}",
-                "motor": motor,
-                "mobil": mobil,
+                "motor": bike,
+                "mobil": car,
                 "bus": bus,
-                "truk": truk,
+                "truk": truck,
                 "ambulance": 0,
                 "total": pred_total,
                 "kepadatan": kepadatan,
                 "status": kepadatan,
                 "status_label": get_status_label(kepadatan),
                 "confidence": confidence,
+                "probabilities": probabilities,
             }
         )
 
@@ -255,10 +334,8 @@ def predict_traffic(horizon: int = 15) -> dict[str, Any]:
         delta_persen = 0.0
 
     model_status = "xgboost" if used_trained_model else "baseline"
-    model_name = "XGBoost Regressor" if used_trained_model else "Baseline"
-    sample_features = build_xgb_features(
-        recent, base_dt + timedelta(minutes=horizon_min), horizon_min
-    )
+    model_source = "XGBoost" if used_trained_model else "Baseline"
+    sample_features = build_xgb_features(recent, base_dt, horizon_min)
 
     return {
         "horizon_minutes": horizon_min,
@@ -266,12 +343,16 @@ def predict_traffic(horizon: int = 15) -> dict[str, Any]:
         "base_timestamp": base_dt.strftime("%Y-%m-%d %H:%M:%S"),
         "current_total": current_total,
         "model_status": model_status,
+        "model_source": model_source,
         "model_info": {
-            "name": model_name,
+            "name": model_source,
             "mode": model_status,
+            "model_source": model_source,
             "fallback_reason": None if used_trained_model else fallback_reason,
-            "feature_columns": list(sample_features.keys()),
-            "dataset_schema": "Traffic.csv / TrafficTwoMonth.csv (15m)",
+            "classes": bundle_classes,
+            "feature_columns": bundle_cols or list(sample_features.keys()),
+            "training_metrics": get_xgb_training_metrics(),
+            "dataset_schema": "Traffic.csv (15m, lag1)",
         },
         "target": {
             **target,

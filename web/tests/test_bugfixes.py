@@ -233,16 +233,17 @@ class TestGraphifyBugfixes(unittest.TestCase):
         self.assertGreater(metrics["epoch"], 0)
         self.assertIsNotNone(metrics["map50"])
 
-        for hz in (15, 30, 45):
+        for hz in (0, 15, 30, 60):
             r = self.client.get(f"/api/traffic/predict?horizon={hz}")
             self.assertEqual(r.status_code, 200)
             data = r.get_json()
             self.assertEqual(data["horizon_minutes"], hz)
-            self.assertEqual(len(data["predictions"]), hz // 15)
+            expected_len = 1 if hz in (0, 15) else (2 if hz == 30 else 3)
+            self.assertEqual(len(data["predictions"]), expected_len)
             self.assertIn("CarCount", data["model_info"]["feature_columns"])
-            self.assertIn("Day of the week", data["model_info"]["feature_columns"])
+            self.assertIn("Total_lag1", data["model_info"]["feature_columns"])
 
-        bad = self.client.get("/api/traffic/predict?horizon=5")
+        bad = self.client.get("/api/traffic/predict?horizon=45")
         self.assertEqual(bad.status_code, 400)
 
     def test_09_hls_proxy_rewrite_and_security(self) -> None:
@@ -304,6 +305,30 @@ class TestGraphifyBugfixes(unittest.TestCase):
             ("Truck", "truk"),
         ):
             self.assertEqual(yolo_service.YOLO_CLASS_MAP.get(raw.lower()), expected)
+
+
+    def test_11_xgb_lalin_joblib_loads_and_predicts(self) -> None:
+        """Pastikan xgb_lalin.joblib termuat dengan benar dan mengembalikan label XGBoost."""
+        with patch.object(model_service, "_CACHED_MODEL", None):
+            status = model_service.get_xgb_status()
+            self.assertTrue(status["model_file_exists"])
+            self.assertTrue(status["loaded"])
+            self.assertEqual(status["model_source"], "XGBoost")
+            self.assertEqual(status["horizons"], [0, 15, 30, 60])
+            self.assertEqual(status["feature_count"], 13)
+
+            valid_classes = set(status["classes"])
+            self.assertEqual(valid_classes, {"low", "normal", "high", "heavy"})
+
+            for hz in (0, 15, 30, 60):
+                res = model_service.predict_traffic(horizon=hz)
+                self.assertEqual(res["model_source"], "XGBoost")
+                self.assertEqual(res["model_status"], "xgboost")
+                self.assertIn(res["target"]["kepadatan"], valid_classes)
+                self.assertIsInstance(res["target"]["probabilities"], dict)
+                self.assertAlmostEqual(
+                    sum(res["target"]["probabilities"].values()), 1.0, places=2
+                )
 
 
 if __name__ == "__main__":
