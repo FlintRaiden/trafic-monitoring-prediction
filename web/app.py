@@ -4,11 +4,16 @@ from __future__ import annotations
 
 import csv
 import io
+import os
+import re
 import socket
 import sys
 from pathlib import Path
+from urllib.parse import urlsplit
 
-from flask import Flask, Response, jsonify, render_template, request
+import requests
+from flask import Flask, Response, jsonify, render_template, request, stream_with_context
+from requests.adapters import HTTPAdapter
 
 WEB_DIR = Path(__file__).resolve().parent
 if str(WEB_DIR) not in sys.path:
@@ -22,6 +27,60 @@ from services.yolo_service import (
     generate_mjpeg_from_reader,
     get_yolo_status,
 )
+
+# Pin upstream base ATCS Simpang Lima agar /hls_proxy bebas risiko SSRF.
+HLS_PROXY_UPSTREAM_BASE = "https://atcs-dishub.bandung.go.id:1990/SimpangLima/"
+HLS_PROXY_FILENAME_RE = re.compile(r"^[A-Za-z0-9_.-]+\.(m3u8|mp4|ts)$")
+HLS_PROXY_URI_ATTR_RE = re.compile(r'URI="([^"]+)"')
+
+# Satu Session global agar koneksi HTTP/TLS ke port 1990 di-reuse antar segmen.
+_HLS_SESSION = requests.Session()
+_HLS_SESSION.headers.update(
+    {
+        "Referer": "https://atcs-dishub.bandung.go.id/",
+        "User-Agent": "Mozilla/5.0 TrafficMonitor-AsiaAfrika/1.0",
+    }
+)
+_HLS_ADAPTER = HTTPAdapter(pool_connections=4, pool_maxsize=16, max_retries=1)
+_HLS_SESSION.mount("https://", _HLS_ADAPTER)
+_HLS_SESSION.mount("http://", _HLS_ADAPTER)
+
+
+def _is_valid_hls_filename(filename: str) -> bool:
+    """Validasi ketat nama file HLS untuk mencegah path traversal & SSRF."""
+    if not filename or ".." in filename or "/" in filename or "\\" in filename:
+        return False
+    return bool(HLS_PROXY_FILENAME_RE.match(filename))
+
+
+def _rewrite_m3u8_uri(raw_uri: str) -> str:
+    """Ubah URI segmen/playlist/init.mp4 ke `/hls_proxy/<basename>`."""
+    cleaned = raw_uri.strip()
+    if not cleaned:
+        return cleaned
+    parsed_path = urlsplit(cleaned).path
+    basename = os.path.basename(parsed_path)
+    if _is_valid_hls_filename(basename):
+        return f"/hls_proxy/{basename}"
+    return cleaned
+
+
+def _rewrite_m3u8_playlist(text: str) -> str:
+    """Tulis ulang seluruh baris non-komentar dan atribut URI=\"...\" (#EXT-X-MAP)."""
+    out_lines: list[str] = []
+    for line in text.splitlines():
+        stripped = line.strip()
+        if not stripped:
+            out_lines.append(line)
+        elif stripped.startswith("#"):
+            rewritten = HLS_PROXY_URI_ATTR_RE.sub(
+                lambda m: f'URI="{_rewrite_m3u8_uri(m.group(1))}"',
+                line,
+            )
+            out_lines.append(rewritten)
+        else:
+            out_lines.append(_rewrite_m3u8_uri(stripped))
+    return "\n".join(out_lines) + ("\n" if text.endswith("\n") else "")
 
 
 def create_app() -> Flask:
@@ -194,6 +253,77 @@ def create_app() -> Flask:
         except Exception:
             app.logger.exception("Error pada GET /api/traffic/export")
             return jsonify({"error": "Gagal mengekspor data CSV."}), 500
+
+    @app.route("/hls_proxy/<filename>")
+    def hls_proxy(filename: str):
+        """Pass-through HLS fMP4 proxy (ZERO OpenCV decode/re-encode, nol CORS)."""
+        if not _is_valid_hls_filename(filename):
+            return jsonify({"error": "Nama file HLS tidak valid."}), 400
+
+        upstream_url = f"{HLS_PROXY_UPSTREAM_BASE}{filename}"
+        is_playlist = filename.lower().endswith(".m3u8")
+
+        if is_playlist:
+            try:
+                upstream = _HLS_SESSION.get(upstream_url, timeout=(5, 10))
+                if upstream.status_code >= 400:
+                    app.logger.warning(
+                        "Upstream HLS playlist gagal (%s) untuk %s",
+                        upstream.status_code,
+                        filename,
+                    )
+                    return jsonify({"error": "Playlist HLS tidak tersedia."}), 502
+                rewritten = _rewrite_m3u8_playlist(upstream.text)
+                return Response(
+                    rewritten,
+                    mimetype="application/vnd.apple.mpegurl",
+                    headers={"Cache-Control": "no-store"},
+                )
+            except requests.RequestException:
+                app.logger.exception("Error upstream saat memuat playlist %s", filename)
+                return jsonify({"error": "Gagal terhubung ke server CCTV ATCS."}), 502
+            except Exception:
+                app.logger.exception("Error tak terduga pada /hls_proxy/%s", filename)
+                return jsonify({"error": "Gagal memproses playlist HLS."}), 500
+
+        # Streaming byte mentah untuk segmen fMP4 (.mp4) atau MPEG-TS (.ts)
+        upstream = None
+        try:
+            upstream = _HLS_SESSION.get(upstream_url, stream=True, timeout=(5, 15))
+            if upstream.status_code >= 400:
+                status_code = 502 if upstream.status_code >= 500 else 503
+                upstream.close()
+                return jsonify({"error": "Segmen video CCTV tidak tersedia."}), status_code
+
+            default_mime = "video/mp4" if filename.lower().endswith(".mp4") else "video/mp2t"
+            content_type = upstream.headers.get("Content-Type") or default_mime
+
+            def generate_bytes():
+                try:
+                    for chunk in upstream.iter_content(chunk_size=65536):
+                        if chunk:
+                            yield chunk
+                except requests.RequestException:
+                    app.logger.warning("Stream segmen %s terputus di tengah transfer.", filename)
+                finally:
+                    upstream.close()
+
+            cache_header = "public, max-age=15"
+            return Response(
+                stream_with_context(generate_bytes()),
+                mimetype=content_type,
+                headers={"Cache-Control": cache_header},
+            )
+        except requests.RequestException:
+            if upstream is not None:
+                upstream.close()
+            app.logger.exception("Error upstream saat streaming segmen %s", filename)
+            return jsonify({"error": "Gagal terhubung ke server CCTV ATCS."}), 502
+        except Exception:
+            if upstream is not None:
+                upstream.close()
+            app.logger.exception("Error tak terduga saat streaming /hls_proxy/%s", filename)
+            return jsonify({"error": "Gagal mengalirkan segmen video."}), 500
 
     @app.route("/video_feed")
     def video_feed():

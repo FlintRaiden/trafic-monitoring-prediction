@@ -185,13 +185,12 @@
 
         <!-- 16:9 Clean Viewport (object-contain so Dishub timestamp & edges are never cropped) -->
         <div id="camera-stage" class="camera-stage relative aspect-video w-full bg-[#1C2024] overflow-hidden">
-          <!-- HLS / Local MP4 Fallback -->
+          <!-- HLS fMP4 Proxy / Local MP4 Fallback -->
           <video
             id="cctv-video"
             class="hidden w-full h-full object-contain"
             autoplay
             muted
-            loop
             playsinline
             preload="auto"
             aria-label="Tayangan CCTV Simpang Lima Jl. Asia Afrika"

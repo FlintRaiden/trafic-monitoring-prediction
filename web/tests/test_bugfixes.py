@@ -55,8 +55,10 @@ class TestGraphifyBugfixes(unittest.TestCase):
                     self.assertNotIn("supersecret", val)
                     for bad in ("token=", "key=", "sig=", "auth=", "password=", "secret=", "access_token="):
                         self.assertNotIn(bad, val.lower())
-                    # Parameter non-sensitif harus tetap dipertahankan
-                    self.assertIn("quality=hd", val)
+                    # Parameter non-sensitif harus tetap dipertahankan pada URL upstream
+                    if field != "active_stream_url":
+                        self.assertIn("quality=hd", val)
+                self.assertEqual(payload["active_stream_url"], "/hls_proxy/index.m3u8")
 
                 yt = payload["youtube_url"]
                 self.assertIn("mute=1", yt)
@@ -246,6 +248,61 @@ class TestGraphifyBugfixes(unittest.TestCase):
 
         bad = self.client.get("/api/traffic/predict?horizon=7")
         self.assertEqual(bad.status_code, 400)
+
+    def test_09_hls_proxy_rewrite_and_security(self) -> None:
+        """Pastikan /hls_proxy rewrite fMP4 (#EXT-X-MAP), stream mp4, dan blok traversal."""
+        # Tolak path traversal / ekstensi ilegal
+        for bad_name in ("..index.m3u8", "secret.env", "evil.php", "a..b.mp4", "http://evil/x.m3u8"):
+            resp = self.client.get(f"/hls_proxy/{bad_name}")
+            self.assertIn(resp.status_code, (400, 404), f"Gagal menolak {bad_name}: {resp.status_code}")
+
+        # Playlist rewriting termasuk #EXT-X-MAP:URI="..."
+        sample_m3u8 = (
+            "#EXTM3U\n"
+            "#EXT-X-VERSION:7\n"
+            '#EXT-X-MAP:URI="video1_init.mp4"\n'
+            "#EXTINF:2.0,\n"
+            "https://atcs-dishub.bandung.go.id:1990/SimpangLima/video1_seg100.mp4\n"
+            "video1_seg101.mp4\n"
+        )
+        fake_pl_resp = MagicMock()
+        fake_pl_resp.status_code = 200
+        fake_pl_resp.text = sample_m3u8
+
+        with patch.object(app_module._HLS_SESSION, "get", return_value=fake_pl_resp):
+            r = self.client.get("/hls_proxy/video1_stream.m3u8")
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("application/vnd.apple.mpegurl", r.content_type)
+            self.assertEqual(r.headers.get("Cache-Control"), "no-store")
+            body = r.get_data(as_text=True)
+            self.assertIn('#EXT-X-MAP:URI="/hls_proxy/video1_init.mp4"', body)
+            self.assertIn("/hls_proxy/video1_seg100.mp4", body)
+            self.assertIn("/hls_proxy/video1_seg101.mp4", body)
+            self.assertNotIn("https://atcs-dishub.bandung.go.id:1990", body)
+
+        # Streaming pass-through mp4
+        fake_seg_resp = MagicMock()
+        fake_seg_resp.status_code = 200
+        fake_seg_resp.headers = {"Content-Type": "video/mp4"}
+        fake_seg_resp.iter_content.return_value = [b"\x00\x00\x00\x18ftyp", b"mp42data"]
+
+        with patch.object(app_module._HLS_SESSION, "get", return_value=fake_seg_resp):
+            r = self.client.get("/hls_proxy/video1_init.mp4")
+            self.assertEqual(r.status_code, 200)
+            self.assertIn("video/mp4", r.content_type)
+            self.assertEqual(r.data, b"\x00\x00\x00\x18ftypmp42data")
+            fake_seg_resp.close.assert_called_once()
+
+        # Error upstream tidak boleh membocorkan teks exception mentah
+        secret_err = "UPSTREAM_INTERNAL_TLS_SECRET_999"
+        with patch.object(
+            app_module._HLS_SESSION,
+            "get",
+            side_effect=app_module.requests.ConnectionError(secret_err),
+        ):
+            r = self.client.get("/hls_proxy/index.m3u8")
+            self.assertEqual(r.status_code, 502)
+            self.assertNotIn(secret_err, r.get_data(as_text=True))
 
 
 if __name__ == "__main__":

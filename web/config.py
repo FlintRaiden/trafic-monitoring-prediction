@@ -232,9 +232,14 @@ def get_public_camera_config() -> dict:
         "mode": effective_mode,
         "camera_source_url": safe_source_url,
         "hls_url": safe_hls_url,
+        "hls_proxy_url": "/hls_proxy/index.m3u8" if safe_hls_url else "",
         "youtube_url": safe_youtube_url,
         "mjpeg_url": "/video_feed" if has_mjpeg_source else "",
-        "active_stream_url": active_url,
+        "active_stream_url": (
+            "/hls_proxy/index.m3u8"
+            if effective_mode == "hls" and safe_hls_url
+            else active_url
+        ),
         "has_live_source": bool(active_url),
         "fallback_video_url": Config.FALLBACK_VIDEO_URL,
         "has_fallback_video": has_fallback_file,

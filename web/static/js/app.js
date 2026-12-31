@@ -335,6 +335,7 @@
 
     if (preferMp4 && CAMERA_CFG.has_fallback_video && video) {
       video.classList.remove('hidden');
+      video.loop = true;
       video.src = CAMERA_CFG.fallback_video_url;
       video.play().catch(() => {});
       setCameraBadge('Rekaman Lokal', 'backup', 'Rekaman lokal (MP4)', false);
@@ -381,8 +382,9 @@
 
   function startHlsDirect() {
     const video = $('#cctv-video');
-    if (!CAMERA_CFG.hls_url || !video) {
-      startMjpegFallback({ useOverlay: false });
+    const hlsSource = CAMERA_CFG.hls_proxy_url || CAMERA_CFG.hls_url;
+    if (!hlsSource || !video) {
+      startSimulationOrBackup({ preferMp4: true });
       return;
     }
 
@@ -391,50 +393,61 @@
     updateSegmentedThumb($('[data-segmented="camera-mode"]'), 'live');
     syncOverlayButton();
 
-    let fellBack = false;
-    let manifestLoaded = false;
-    const fallbackToMjpeg = () => {
-      if (fellBack) return;
-      fellBack = true;
-      if (manifestLoaded) {
-        showToast('HLS langsung terputus, beralih ke stream MJPEG.', 'info');
-      }
-      startMjpegFallback({ useOverlay: false });
+    video.loop = false;
+    video.muted = true;
+    video.playsInline = true;
+
+    const handleStreamUnavailable = () => {
+      showToast('Stream HLS tidak tersedia, beralih ke Simulasi.', 'warning');
+      startSimulationOrBackup({ preferMp4: true });
     };
 
     if (window.Hls && window.Hls.isSupported()) {
       video.classList.remove('hidden');
+      // Konfigurasi stabil untuk fMP4 HLS standar (tanpa low-latency agresif)
       hlsInstance = new window.Hls({
-        lowLatencyMode: true,
-        maxBufferLength: 6,
-        maxMaxBufferLength: 12,
-        liveSyncDurationCount: 2,
+        lowLatencyMode: false,
+        enableWorker: true,
+        liveSyncDurationCount: 3,
+        liveMaxLatencyDurationCount: 6,
+        maxBufferLength: 10,
+        backBufferLength: 10,
       });
-      hlsInstance.loadSource(CAMERA_CFG.hls_url);
+      hlsInstance.loadSource(hlsSource);
       hlsInstance.attachMedia(video);
       hlsInstance.on(window.Hls.Events.MANIFEST_PARSED, () => {
-        manifestLoaded = true;
         video.play().catch(() => {});
         setCameraBadge('LIVE CCTV', 'live', 'Live CCTV ATCS SP Lima (HLS)', true);
       });
+
+      let fatalRetries = 0;
       hlsInstance.on(window.Hls.Events.ERROR, (_, data) => {
-        if (data && data.fatal) {
-          fallbackToMjpeg();
+        if (!data || !data.fatal) return;
+        fatalRetries += 1;
+        if (data.type === window.Hls.ErrorTypes.NETWORK_ERROR && fatalRetries <= 3) {
+          hlsInstance.startLoad();
+          return;
         }
+        if (data.type === window.Hls.ErrorTypes.MEDIA_ERROR && fatalRetries <= 3) {
+          hlsInstance.recoverMediaError();
+          return;
+        }
+        handleStreamUnavailable();
       });
       return;
     }
 
     if (video.canPlayType('application/vnd.apple.mpegurl')) {
       video.classList.remove('hidden');
-      video.src = CAMERA_CFG.hls_url;
+      video.src = hlsSource;
       video.play().catch(() => {});
       setCameraBadge('LIVE CCTV', 'live', 'Live CCTV ATCS SP Lima (HLS)', true);
-      video.onerror = fallbackToMjpeg;
+      video.onerror = handleStreamUnavailable;
       return;
     }
 
-    fallbackToMjpeg();
+    // Fallback MJPEG hanya bila browser sama sekali tidak mendukung HLS / MSE
+    startMjpegFallback({ useOverlay: false });
   }
 
   function activateCameraMode(mode, { userInitiated = false } = {}) {
@@ -485,8 +498,8 @@
     }
 
     // Default saat YOLO belum siap / Box Deteksi Off:
-    // putar HLS (index.m3u8) langsung via hls.js, fallback otomatis ke /video_feed MJPEG.
-    if (CAMERA_CFG.hls_url) {
+    // putar HLS fMP4 melalui proxy Flask same-origin (/hls_proxy/index.m3u8).
+    if (CAMERA_CFG.hls_proxy_url || CAMERA_CFG.hls_url) {
       startHlsDirect();
       return;
     }
