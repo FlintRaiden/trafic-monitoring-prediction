@@ -8,6 +8,8 @@ Struktur bundle `xgb_lalin.joblib`:
 Catatan:
 - `Total = CarCount + BikeCount + BusCount + TruckCount` (`Ambulance` terpisah, tidak masuk XGBoost).
 - `*_lag1` diambil dari baris 15 menit sebelumnya (`t - 15m`), bukan baris terbaru.
+- Selalu mengembalikan `current_prediction` (horizon 0 / saat ini) agar dashboard dapat
+  menampilkan klasifikasi kondisi **saat ini** sekaligus **beberapa menit ke depan**.
 - Fallback jujur ke `"Baseline"` hanya jika file tidak ada, gagal dimuat, atau riwayat < 2 baris.
 """
 
@@ -126,11 +128,7 @@ def build_xgb_features(
     target_dt: datetime,
     horizon_min: int = 15,
 ) -> dict[str, Any]:
-    """Bangun 13 fitur eksak sesuai `xgboost.ipynb` / `xgb_lalin.joblib`.
-
-    - `recent_records` wajib urut kronologis lama -> baru minimal 2 baris.
-    - `latest = recent_records[-1]`, `lag1 = recent_records[-2]`.
-    """
+    """Bangun 13 fitur eksak sesuai `xgboost.ipynb` / `xgb_lalin.joblib`."""
     latest = recent_records[-1] if recent_records else {}
     prev = recent_records[-2] if len(recent_records) >= 2 else latest
 
@@ -156,7 +154,6 @@ def build_xgb_features(
         "BusCount_lag1": bus_l1,
         "TruckCount_lag1": truck_l1,
         "Total_lag1": total_l1,
-        # Metadata bantu kompatibilitas UI/inspeksi
         "Day of the week": DAY_EN[hari],
         "horizon_min": int(horizon_min),
     }
@@ -182,7 +179,6 @@ def _run_xgb_classification(
             raise KeyError(f"Horizon {step} tidak ada di xgb_lalin.joblib")
 
         target_dt = base_dt + timedelta(minutes=step)
-        # Gunakan base_dt untuk fitur waktu slot saat ini (sesuai training xgboost.ipynb)
         feat = build_xgb_features(recent_records, base_dt, step)
         df = pd.DataFrame([[feat[col] for col in kolom]], columns=kolom)
 
@@ -207,15 +203,84 @@ def _run_xgb_classification(
     return results
 
 
-def predict_traffic(horizon: int = 15) -> dict[str, Any]:
-    """Prediksi lalu lintas untuk horizon `0`, `15`, `30`, atau `60` menit."""
+def _build_step_item(
+    step: int,
+    base_dt: datetime,
+    recent: list[dict[str, Any]],
+    avg_4: float,
+    momentum: float,
+    motor_share: float,
+    bus_share: float,
+    truk_share: float,
+    xgb_result: dict[str, Any] | None,
+) -> dict[str, Any]:
+    target_dt = base_dt + timedelta(minutes=step)
+
+    if step == 0 and recent:
+        car, bike, bus, truck, pred_total = _row_vehicle_counts(recent[-1])
+    else:
+        profile_base, _ = _interval_15m_base_volume(target_dt)
+        anchor = 0.60 * avg_4 + 0.40 * profile_base if recent else profile_base
+        decay = 0.78 ** (step / 15.0)
+        cycle_shift = 1.0 + 0.05 * math.sin((step / 60.0) * math.pi)
+        est_total = max(
+            10, int(round(anchor * (1.0 + (momentum - 1.0) * decay) * cycle_shift))
+        )
+        bike = max(2, int(round(est_total * motor_share)))
+        bus = max(1, int(round(est_total * bus_share)))
+        truck = max(1, int(round(est_total * truk_share)))
+        car = max(2, est_total - bike - bus - truck)
+        pred_total = bike + car + bus + truck
+
+    if xgb_result is not None:
+        kepadatan = xgb_result["kepadatan"]
+        confidence = xgb_result["confidence"]
+        probabilities = xgb_result["probabilities"]
+    else:
+        kepadatan = classify_density(pred_total)
+        confidence = max(70, min(93, int(round(92 - step * 0.3))))
+        probabilities = None
+
+    return {
+        "step_minutes": step,
+        "timestamp": target_dt.strftime("%Y-%m-%d %H:%M:%S"),
+        "date": target_dt.strftime("%Y-%m-%d"),
+        "time": target_dt.strftime("%H:%M"),
+        "day_name": HARI_ID[target_dt.weekday()],
+        "label_short": target_dt.strftime("%H:%M"),
+        "label_full": f"{target_dt.strftime('%d/%m')} {target_dt.strftime('%H:%M')}",
+        "motor": bike,
+        "mobil": car,
+        "bus": bus,
+        "truk": truck,
+        "ambulance": 0,
+        "total": pred_total,
+        "kepadatan": kepadatan,
+        "status": kepadatan,
+        "status_label": get_status_label(kepadatan),
+        "confidence": confidence,
+        "probabilities": probabilities,
+    }
+
+
+def predict_traffic(
+    horizon: int = 15,
+    camera_id: str | None = None,
+) -> dict[str, Any]:
+    """Prediksi lalu lintas untuk horizon `0`, `15`, `30`, atau `60` menit.
+
+    Selalu menyertakan `current_prediction` (horizon 0 / saat ini) agar UI
+    bisa menampilkan kondisi saat ini + proyeksi ke depan secara bersamaan.
+    """
     horizon_min = horizon if horizon in VALID_HORIZONS else 15
     if horizon_min == 0:
         step_minutes = [0]
     else:
         step_minutes = [h for h in (15, 30, 60) if h <= horizon_min]
 
-    recent = get_recent_records(limit=96)
+    all_steps = [0] + [s for s in step_minutes if s != 0]
+
+    recent = get_recent_records(limit=96, camera_id=camera_id)
     now_dt = datetime.now().replace(second=0, microsecond=0)
     if recent:
         last_record = recent[-1]
@@ -223,9 +288,11 @@ def predict_traffic(horizon: int = 15) -> dict[str, Any]:
         is_dummy = last_record.get("source") in {"simulasi", "seed_dummy", "empty"}
         base_dt = now_dt if is_dummy else db_dt
         _, _, _, _, current_total = _row_vehicle_counts(last_record)
+        last_source = last_record.get("source", "simulasi")
     else:
         base_dt = now_dt
         current_total = 0
+        last_source = "empty"
 
     tail_16 = recent[-16:] if recent else []
     sum_total = sum(_row_vehicle_counts(r)[4] for r in tail_16)
@@ -242,10 +309,9 @@ def predict_traffic(horizon: int = 15) -> dict[str, Any]:
     avg_12 = (sum(tail_12) / len(tail_12)) if tail_12 else max(1, current_total)
     momentum = max(0.76, min(1.28, avg_4 / avg_12 if avg_12 > 0 else 1.0))
 
-    # Coba XGBoost hanya jika diaktifkan & tersedia minimal 2 slot kronologis
     used_trained_model = False
     fallback_reason: str | None = None
-    xgb_results: list[dict[str, Any]] | None = None
+    xgb_map: dict[int, dict[str, Any]] = {}
     bundle_classes: list[str] = []
     bundle_cols: list[str] = []
 
@@ -261,69 +327,47 @@ def predict_traffic(horizon: int = 15) -> dict[str, Any]:
             bundle_classes = [str(c) for c in bundle["kelas"]]
             bundle_cols = [str(c) for c in bundle["kolom"]]
             try:
-                xgb_results = _run_xgb_classification(
-                    bundle, recent, base_dt, step_minutes
+                raw_results = _run_xgb_classification(
+                    bundle, recent, base_dt, all_steps
                 )
-                used_trained_model = len(xgb_results) == len(step_minutes)
+                xgb_map = {r["step_minutes"]: r for r in raw_results}
+                used_trained_model = len(xgb_map) == len(all_steps)
             except Exception:
                 logger.exception("Inferensi XGBoost gagal; fallback ke baseline.")
                 fallback_reason = "Inferensi XGBoost gagal dijalankan."
                 used_trained_model = False
-                xgb_results = None
+                xgb_map = {}
+
+    current_prediction = _build_step_item(
+        0,
+        base_dt,
+        recent,
+        avg_4,
+        momentum,
+        motor_share,
+        bus_share,
+        truk_share,
+        xgb_map.get(0) if used_trained_model else None,
+    )
 
     predictions: list[dict[str, Any]] = []
-    for idx, step in enumerate(step_minutes):
-        target_dt = base_dt + timedelta(minutes=step)
-
-        # Estimasi jumlah kendaraan per kelas untuk grafik & kartu angka
-        if step == 0 and recent:
-            car, bike, bus, truck, pred_total = _row_vehicle_counts(recent[-1])
+    for step in step_minutes:
+        if step == 0:
+            predictions.append(current_prediction)
         else:
-            profile_base, _ = _interval_15m_base_volume(target_dt)
-            anchor = 0.60 * avg_4 + 0.40 * profile_base if tail_4 else profile_base
-            decay = 0.78 ** (step / 15.0)
-            cycle_shift = 1.0 + 0.05 * math.sin((step / 60.0) * math.pi)
-            est_total = max(
-                10, int(round(anchor * (1.0 + (momentum - 1.0) * decay) * cycle_shift))
+            predictions.append(
+                _build_step_item(
+                    step,
+                    base_dt,
+                    recent,
+                    avg_4,
+                    momentum,
+                    motor_share,
+                    bus_share,
+                    truk_share,
+                    xgb_map.get(step) if used_trained_model else None,
+                )
             )
-            bike = max(2, int(round(est_total * motor_share)))
-            bus = max(1, int(round(est_total * bus_share)))
-            truck = max(1, int(round(est_total * truk_share)))
-            car = max(2, est_total - bike - bus - truck)
-            pred_total = bike + car + bus + truck
-
-        if used_trained_model and xgb_results is not None:
-            xr = xgb_results[idx]
-            kepadatan = xr["kepadatan"]
-            confidence = xr["confidence"]
-            probabilities = xr["probabilities"]
-        else:
-            kepadatan = classify_density(pred_total)
-            confidence = max(70, min(93, int(round(92 - step * 0.3))))
-            probabilities = None
-
-        predictions.append(
-            {
-                "step_minutes": step,
-                "timestamp": target_dt.strftime("%Y-%m-%d %H:%M:%S"),
-                "date": target_dt.strftime("%Y-%m-%d"),
-                "time": target_dt.strftime("%H:%M"),
-                "day_name": HARI_ID[target_dt.weekday()],
-                "label_short": target_dt.strftime("%H:%M"),
-                "label_full": f"{target_dt.strftime('%d/%m')} {target_dt.strftime('%H:%M')}",
-                "motor": bike,
-                "mobil": car,
-                "bus": bus,
-                "truk": truck,
-                "ambulance": 0,
-                "total": pred_total,
-                "kepadatan": kepadatan,
-                "status": kepadatan,
-                "status_label": get_status_label(kepadatan),
-                "confidence": confidence,
-                "probabilities": probabilities,
-            }
-        )
 
     target = predictions[-1]
     if current_total > 0:
@@ -338,6 +382,8 @@ def predict_traffic(horizon: int = 15) -> dict[str, Any]:
     sample_features = build_xgb_features(recent, base_dt, horizon_min)
 
     return {
+        "camera_id": camera_id or Config.CAMERA_ID,
+        "data_source": last_source,
         "horizon_minutes": horizon_min,
         "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
         "base_timestamp": base_dt.strftime("%Y-%m-%d %H:%M:%S"),
@@ -354,6 +400,7 @@ def predict_traffic(horizon: int = 15) -> dict[str, Any]:
             "training_metrics": get_xgb_training_metrics(),
             "dataset_schema": "Traffic.csv (15m, lag1)",
         },
+        "current_prediction": current_prediction,
         "target": {
             **target,
             "delta_persen": delta_persen,

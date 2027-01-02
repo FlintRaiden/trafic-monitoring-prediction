@@ -1,4 +1,4 @@
-"""Layer akses database SQLite interval 15 menit (selaras Traffic.csv, 4 status & 5 kelas)."""
+"""Layer akses database SQLite multi-kamera interval 15 menit (YOLO + XGBoost)."""
 
 from __future__ import annotations
 
@@ -9,7 +9,15 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
-from config import Config, classify_density, get_status_label, normalize_status_key
+from config import (
+    Config,
+    classify_density,
+    detect_stream_type,
+    get_status_label,
+    make_camera_id,
+    normalize_status_key,
+    sanitize_stream_url,
+)
 
 ALLOWED_STATUSES = {"low", "normal", "heavy", "high"}
 ALLOWED_SOURCES = {"yolo", "simulasi"}
@@ -19,6 +27,8 @@ DAY_EN = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "S
 REQUIRED_COLUMNS = {
     "id",
     "timestamp",
+    "camera_id",
+    "camera_url",
     "motor",
     "mobil",
     "bus",
@@ -38,6 +48,14 @@ def _escape_like(term: str) -> str:
     return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
+    try:
+        rows = conn.execute(f"PRAGMA table_info({table_name});").fetchall()
+        return {row["name"] for row in rows}
+    except sqlite3.Error:
+        return set()
+
+
 def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
     """Buat koneksi SQLite dengan row_factory dict-like."""
     path = db_path or Config.SQLITE_PATH
@@ -49,24 +67,107 @@ def get_connection(db_path: Path | None = None) -> sqlite3.Connection:
 
 
 def init_db(db_path: Path | None = None) -> None:
-    """Buat/migrasi tabel traffic_logs 4-status & 5-kelas interval 15 menit."""
+    """Buat/migrasi tabel `traffic_logs` (multi-kamera) dan `cameras`."""
     conn = get_connection(db_path)
     try:
-        existing_cols = {
-            row["name"]
-            for row in conn.execute("PRAGMA table_info(traffic_logs);").fetchall()
-        }
-        # Cek apakah CHECK constraint lama masih menolak status 'low'/'normal'/'heavy'/'high'
+        # 1. Tabel cameras (daftar CCTV default + link custom user)
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS cameras (
+                id TEXT PRIMARY KEY,
+                name TEXT NOT NULL,
+                url TEXT NOT NULL UNIQUE,
+                stream_type TEXT NOT NULL DEFAULT 'hls',
+                location TEXT DEFAULT '',
+                is_default INTEGER NOT NULL DEFAULT 0,
+                created_at TEXT NOT NULL
+            );
+            """
+        )
+
+        # Pastikan kamera default Simpang Lima Asia Afrika selalu terdaftar
+        default_url = Config.CAMERA_SOURCE_URL
+        now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        conn.execute(
+            """
+            INSERT INTO cameras (id, name, url, stream_type, location, is_default, created_at)
+            VALUES (?, ?, ?, ?, ?, 1, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                url = excluded.url,
+                stream_type = excluded.stream_type,
+                location = excluded.location,
+                is_default = 1;
+            """,
+            (
+                Config.CAMERA_ID,
+                Config.CAMERA_NAME,
+                default_url,
+                detect_stream_type(default_url),
+                Config.CAMERA_INFO.get("location", ""),
+                now_str,
+            ),
+        )
+
+        # 2. Tabel traffic_logs (migrasi aman mempertahankan data lama bila hanya tambah kolom kamera)
+        existing_cols = _table_columns(conn, "traffic_logs")
         needs_rebuild = False
-        if existing_cols and not REQUIRED_COLUMNS.issubset(existing_cols):
-            needs_rebuild = True
-        elif existing_cols:
+        preserve_old_rows: list[tuple[Any, ...]] = []
+
+        if existing_cols:
             sql_row = conn.execute(
                 "SELECT sql FROM sqlite_master WHERE type='table' AND name='traffic_logs';"
             ).fetchone()
             ddl = (sql_row["sql"] or "") if sql_row else ""
             if "'low'" not in ddl or "'heavy'" not in ddl:
                 needs_rebuild = True
+            elif not REQUIRED_COLUMNS.issubset(existing_cols):
+                # Migrasi multi-kamera tanpa kehilangan data histori lama
+                needs_rebuild = True
+                old_rows = conn.execute("SELECT * FROM traffic_logs;").fetchall()
+                for r in old_rows:
+                    r_keys = set(r.keys())
+                    preserve_old_rows.append(
+                        (
+                            r["timestamp"],
+                            r["camera_id"] if "camera_id" in r_keys else Config.CAMERA_ID,
+                            r["camera_url"] if "camera_url" in r_keys else default_url,
+                            int(r["motor"]),
+                            int(r["mobil"]),
+                            int(r["bus"]),
+                            int(r["truk"]),
+                            int(r["ambulance"]) if "ambulance" in r_keys else 0,
+                            int(r["total"]),
+                            r["kepadatan"],
+                            float(r["fps"]) if "fps" in r_keys else 0.0,
+                            float(r["avg_confidence"]) if "avg_confidence" in r_keys else 0.0,
+                            r["source"] if "source" in r_keys else "simulasi",
+                            r["note"] if "note" in r_keys else "",
+                        )
+                    )
+            elif "UNIQUE(camera_id, timestamp)" not in ddl.replace(" ", "").upper().replace("UNIQUE(CAMERA_ID,TIMESTAMP)", "UNIQUE(camera_id, timestamp)"):
+                # Ganti UNIQUE(timestamp) lama -> UNIQUE(camera_id, timestamp)
+                needs_rebuild = True
+                old_rows = conn.execute("SELECT * FROM traffic_logs;").fetchall()
+                for r in old_rows:
+                    preserve_old_rows.append(
+                        (
+                            r["timestamp"],
+                            r["camera_id"] or Config.CAMERA_ID,
+                            r["camera_url"] or default_url,
+                            int(r["motor"]),
+                            int(r["mobil"]),
+                            int(r["bus"]),
+                            int(r["truk"]),
+                            int(r["ambulance"]),
+                            int(r["total"]),
+                            r["kepadatan"],
+                            float(r["fps"]),
+                            float(r["avg_confidence"]),
+                            r["source"],
+                            r["note"] or "",
+                        )
+                    )
 
         if needs_rebuild:
             conn.execute("DROP TABLE IF EXISTS traffic_logs;")
@@ -76,7 +177,9 @@ def init_db(db_path: Path | None = None) -> None:
             """
             CREATE TABLE IF NOT EXISTS traffic_logs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
-                timestamp TEXT NOT NULL UNIQUE,
+                timestamp TEXT NOT NULL,
+                camera_id TEXT NOT NULL DEFAULT 'ATCS-BDG-SPLIMA',
+                camera_url TEXT NOT NULL DEFAULT '',
                 motor INTEGER NOT NULL CHECK (motor >= 0),
                 mobil INTEGER NOT NULL CHECK (mobil >= 0),
                 bus INTEGER NOT NULL CHECK (bus >= 0),
@@ -87,12 +190,27 @@ def init_db(db_path: Path | None = None) -> None:
                 fps REAL NOT NULL DEFAULT 0.0,
                 avg_confidence REAL NOT NULL DEFAULT 0.0,
                 source TEXT NOT NULL DEFAULT 'simulasi',
-                note TEXT DEFAULT ''
+                note TEXT DEFAULT '',
+                UNIQUE(camera_id, timestamp)
             );
             """
         )
+
+        if preserve_old_rows:
+            conn.executemany(
+                """
+                INSERT OR IGNORE INTO traffic_logs
+                    (timestamp, camera_id, camera_url, motor, mobil, bus, truk, ambulance, total, kepadatan, fps, avg_confidence, source, note)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                preserve_old_rows,
+            )
+
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_traffic_timestamp ON traffic_logs(timestamp);"
+        )
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_traffic_camera_ts ON traffic_logs(camera_id, timestamp);"
         )
         conn.execute(
             "CREATE INDEX IF NOT EXISTS idx_traffic_kepadatan ON traffic_logs(kepadatan);"
@@ -109,6 +227,207 @@ def init_db(db_path: Path | None = None) -> None:
         conn.close()
 
 
+# =============================================================================
+# CRUD Kamera (Simpang Lima Default + Custom CCTV URL)
+# =============================================================================
+def _format_camera_row(row: sqlite3.Row) -> dict[str, Any]:
+    return {
+        "id": row["id"],
+        "name": row["name"],
+        "url": sanitize_stream_url(row["url"]) or row["url"],
+        "raw_url": row["url"],
+        "stream_type": row["stream_type"],
+        "location": row["location"] or "",
+        "is_default": bool(row["is_default"]),
+        "created_at": row["created_at"],
+    }
+
+
+def list_cameras(db_path: Path | None = None) -> list[dict[str, Any]]:
+    conn = get_connection(db_path)
+    try:
+        rows = conn.execute(
+            """
+            SELECT c.*,
+                   (SELECT COUNT(*) FROM traffic_logs t WHERE t.camera_id = c.id) AS total_logs,
+                   (SELECT COUNT(*) FROM traffic_logs t WHERE t.camera_id = c.id AND t.source = 'yolo') AS yolo_logs
+            FROM cameras c
+            ORDER BY c.is_default DESC, c.created_at ASC;
+            """
+        ).fetchall()
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            item = _format_camera_row(r)
+            item.pop("raw_url", None)
+            item["total_logs"] = int(r["total_logs"] or 0)
+            item["yolo_logs"] = int(r["yolo_logs"] or 0)
+            out.append(item)
+        return out
+    finally:
+        conn.close()
+
+
+def get_camera(camera_id: str, db_path: Path | None = None) -> dict[str, Any] | None:
+    conn = get_connection(db_path)
+    try:
+        row = conn.execute(
+            "SELECT * FROM cameras WHERE id = ?;", (camera_id.strip(),)
+        ).fetchone()
+        return _format_camera_row(row) if row else None
+    finally:
+        conn.close()
+
+
+def upsert_camera(
+    *,
+    url: str,
+    name: str | None = None,
+    location: str = "",
+    camera_id: str | None = None,
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    clean_url = url.strip()
+    cam_id = make_camera_id(clean_url, preferred=camera_id)
+    stream_type = detect_stream_type(clean_url)
+    cam_name = (name or "").strip() or f"CCTV {cam_id}"
+    now_str = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+
+    conn = get_connection(db_path)
+    try:
+        existing = conn.execute(
+            "SELECT * FROM cameras WHERE url = ?;", (clean_url,)
+        ).fetchone()
+        if existing:
+            cam_id = existing["id"]
+            if name and name.strip():
+                conn.execute(
+                    "UPDATE cameras SET name = ?, location = ?, stream_type = ? WHERE id = ?;",
+                    (cam_name, location.strip(), stream_type, cam_id),
+                )
+                conn.commit()
+            row = conn.execute("SELECT * FROM cameras WHERE id = ?;", (cam_id,)).fetchone()
+            return _format_camera_row(row)
+
+        conn.execute(
+            """
+            INSERT INTO cameras (id, name, url, stream_type, location, is_default, created_at)
+            VALUES (?, ?, ?, ?, ?, 0, ?)
+            ON CONFLICT(id) DO UPDATE SET
+                name = excluded.name,
+                url = excluded.url,
+                stream_type = excluded.stream_type,
+                location = excluded.location;
+            """,
+            (cam_id, cam_name, clean_url, stream_type, location.strip(), now_str),
+        )
+        conn.commit()
+        row = conn.execute("SELECT * FROM cameras WHERE id = ?;", (cam_id,)).fetchone()
+        return _format_camera_row(row)
+    finally:
+        conn.close()
+
+
+def delete_camera(camera_id: str, db_path: Path | None = None) -> tuple[bool, str]:
+    conn = get_connection(db_path)
+    try:
+        row = conn.execute(
+            "SELECT id, is_default FROM cameras WHERE id = ?;", (camera_id.strip(),)
+        ).fetchone()
+        if not row:
+            return False, "Kamera tidak ditemukan."
+        if row["is_default"]:
+            return False, "Kamera default Simpang Lima tidak dapat dihapus."
+        conn.execute("DELETE FROM cameras WHERE id = ?;", (row["id"],))
+        conn.commit()
+        return True, "Kamera berhasil dihapus."
+    finally:
+        conn.close()
+
+
+# =============================================================================
+# Penyimpanan Data YOLO Real-Time ke SQLite
+# =============================================================================
+def save_traffic_log(
+    *,
+    camera_id: str,
+    camera_url: str = "",
+    timestamp: str,
+    motor: int,
+    mobil: int,
+    bus: int,
+    truk: int,
+    ambulance: int = 0,
+    fps: float = 0.0,
+    avg_confidence: float = 0.0,
+    source: str = "yolo",
+    note: str = "",
+    db_path: Path | None = None,
+) -> dict[str, Any]:
+    """Simpan atau perbarui satu baris agregasi kendaraan ke `traffic_logs`."""
+    m = max(0, int(motor))
+    c = max(0, int(mobil))
+    b = max(0, int(bus))
+    t = max(0, int(truk))
+    a = max(0, int(ambulance))
+    total = m + c + b + t + a
+    kepadatan = classify_density(m + c + b + t)
+    safe_source = source if source in ALLOWED_SOURCES else "yolo"
+    safe_url = sanitize_stream_url(camera_url) or camera_url
+    clean_note = (note or "").strip()
+    if a > 0 and "ambulance" not in clean_note.lower():
+        clean_note = f"{clean_note} | {a} Ambulance terdeteksi".strip(" |")
+
+    conn = get_connection(db_path)
+    try:
+        conn.execute(
+            """
+            INSERT INTO traffic_logs
+                (timestamp, camera_id, camera_url, motor, mobil, bus, truk, ambulance, total, kepadatan, fps, avg_confidence, source, note)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(camera_id, timestamp) DO UPDATE SET
+                camera_url = excluded.camera_url,
+                motor = excluded.motor,
+                mobil = excluded.mobil,
+                bus = excluded.bus,
+                truk = excluded.truk,
+                ambulance = excluded.ambulance,
+                total = excluded.total,
+                kepadatan = excluded.kepadatan,
+                fps = excluded.fps,
+                avg_confidence = excluded.avg_confidence,
+                source = excluded.source,
+                note = excluded.note;
+            """,
+            (
+                timestamp,
+                camera_id.strip() or Config.CAMERA_ID,
+                safe_url,
+                m,
+                c,
+                b,
+                t,
+                a,
+                total,
+                kepadatan,
+                round(float(fps), 2),
+                round(float(avg_confidence), 3),
+                safe_source,
+                clean_note,
+            ),
+        )
+        conn.commit()
+        row = conn.execute(
+            "SELECT * FROM traffic_logs WHERE camera_id = ? AND timestamp = ?;",
+            (camera_id.strip() or Config.CAMERA_ID, timestamp),
+        ).fetchone()
+        return _format_row(row)
+    finally:
+        conn.close()
+
+
+# =============================================================================
+# Seeder Dummy Baseline (hanya untuk kamera default saat DB masih kosong)
+# =============================================================================
 def _interval_15m_base_volume(dt: datetime) -> tuple[float, str]:
     """Profil volume kendaraan per 15 menit realistis (skala Traffic.csv: ~25-240)."""
     hour = dt.hour
@@ -143,22 +462,20 @@ def seed_dummy_data(conn: sqlite3.Connection, intervals: int = 192) -> int:
     """Isi data dummy realistis interval 15 menit (default 192+ baris / 48 jam terakhir)."""
     rng = random.Random(20261231)
     now = datetime.now().replace(second=0, microsecond=0)
-    # Bulatkan ke bawah ke kelipatan 15 menit terdekat
     now = now.replace(minute=(now.minute // 15) * 15)
     total_intervals = max(96, intervals)
     start_dt = now - timedelta(minutes=15 * total_intervals)
+    default_url = sanitize_stream_url(Config.CAMERA_SOURCE_URL)
 
     rows: list[tuple[Any, ...]] = []
     current = start_dt
     idx = 0
     while current <= now:
         base, base_note = _interval_15m_base_volume(current)
-        # Variasi gelombang halus agar keempat status (low/normal/heavy/high) terwakili
         trend_wave = 1.0 + 0.25 * math.sin(idx * 0.19) + 0.1 * math.cos(idx * 0.43)
         jitter = rng.uniform(0.86, 1.14)
         total_est = max(24, int(round(base * trend_wave * jitter)))
 
-        # Proporsi 4 kelas utama Traffic.csv (Car, Bike/Motor, Bus, Truck) + Ambulance jarang
         mobil_ratio = rng.uniform(0.45, 0.56)
         motor_ratio = rng.uniform(0.24, 0.34)
         bus_ratio = rng.uniform(0.06, 0.12)
@@ -186,6 +503,8 @@ def seed_dummy_data(conn: sqlite3.Connection, intervals: int = 192) -> int:
         rows.append(
             (
                 current.strftime("%Y-%m-%d %H:%M:%S"),
+                Config.CAMERA_ID,
+                default_url,
                 motor,
                 mobil,
                 bus,
@@ -205,8 +524,8 @@ def seed_dummy_data(conn: sqlite3.Connection, intervals: int = 192) -> int:
     conn.executemany(
         """
         INSERT OR IGNORE INTO traffic_logs
-            (timestamp, motor, mobil, bus, truk, ambulance, total, kepadatan, fps, avg_confidence, source, note)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+            (timestamp, camera_id, camera_url, motor, mobil, bus, truk, ambulance, total, kepadatan, fps, avg_confidence, source, note)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
         """,
         rows,
     )
@@ -215,6 +534,7 @@ def seed_dummy_data(conn: sqlite3.Connection, intervals: int = 192) -> int:
 
 
 def _format_row(row: sqlite3.Row) -> dict[str, Any]:
+    keys = set(row.keys())
     ts_str = row["timestamp"]
     dt = datetime.strptime(ts_str, "%Y-%m-%d %H:%M:%S")
     kepadatan = row["kepadatan"]
@@ -222,6 +542,8 @@ def _format_row(row: sqlite3.Row) -> dict[str, Any]:
     return {
         "id": int(row["id"]),
         "timestamp": ts_str,
+        "camera_id": row["camera_id"] if "camera_id" in keys else Config.CAMERA_ID,
+        "camera_url": row["camera_url"] if "camera_url" in keys else "",
         "date": dt.strftime("%Y-%m-%d"),
         "time": dt.strftime("%H:%M"),
         "time_12h": dt.strftime("%I:%M:%S %p"),
@@ -245,23 +567,43 @@ def _format_row(row: sqlite3.Row) -> dict[str, Any]:
     }
 
 
-def get_current_traffic(db_path: Path | None = None) -> dict[str, Any]:
-    """Ambil rekaman interval 15 menit terbaru beserta delta dibanding interval sebelumnya."""
+def get_current_traffic(
+    db_path: Path | None = None,
+    camera_id: str | None = None,
+) -> dict[str, Any]:
+    """Ambil rekaman interval terbaru beserta delta dibanding interval sebelumnya."""
     conn = get_connection(db_path)
     try:
-        rows = conn.execute(
-            """
-            SELECT * FROM traffic_logs
-            ORDER BY timestamp DESC
-            LIMIT 2;
-            """
-        ).fetchall()
+        cols = _table_columns(conn, "traffic_logs")
+        use_cam = bool(camera_id and camera_id.strip() and "camera_id" in cols)
+        cam_val = camera_id.strip() if use_cam else None
+
+        if use_cam:
+            rows = conn.execute(
+                """
+                SELECT * FROM traffic_logs
+                WHERE camera_id = ?
+                ORDER BY timestamp DESC
+                LIMIT 2;
+                """,
+                (cam_val,),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT * FROM traffic_logs
+                ORDER BY timestamp DESC
+                LIMIT 2;
+                """
+            ).fetchall()
 
         if not rows:
             now_dt = datetime.now().replace(second=0, microsecond=0)
             now_str = now_dt.strftime("%Y-%m-%d %H:%M:%S")
             return {
                 "timestamp": now_str,
+                "camera_id": cam_val or Config.CAMERA_ID,
+                "camera_url": "",
                 "date": now_dt.strftime("%Y-%m-%d"),
                 "time": now_dt.strftime("%H:%M"),
                 "time_12h": now_dt.strftime("%I:%M:%S %p"),
@@ -285,7 +627,7 @@ def get_current_traffic(db_path: Path | None = None) -> dict[str, Any]:
                 "fps": 0.0,
                 "avg_confidence": 0.0,
                 "source": "empty",
-                "note": "Belum ada data",
+                "note": "Belum ada data untuk kamera ini — aktifkan YOLO untuk mulai merekam.",
             }
 
         latest = _format_row(rows[0])
@@ -295,14 +637,24 @@ def get_current_traffic(db_path: Path | None = None) -> dict[str, Any]:
         else:
             delta_persen = 0.0
 
-        agg_row = conn.execute(
-            """
-            SELECT AVG(total) AS avg_total, MAX(total) AS max_total
-            FROM traffic_logs
-            WHERE substr(timestamp, 1, 10) = ?;
-            """,
-            (latest["date"],),
-        ).fetchone()
+        if use_cam:
+            agg_row = conn.execute(
+                """
+                SELECT AVG(total) AS avg_total, MAX(total) AS max_total
+                FROM traffic_logs
+                WHERE camera_id = ? AND substr(timestamp, 1, 10) = ?;
+                """,
+                (cam_val, latest["date"]),
+            ).fetchone()
+        else:
+            agg_row = conn.execute(
+                """
+                SELECT AVG(total) AS avg_total, MAX(total) AS max_total
+                FROM traffic_logs
+                WHERE substr(timestamp, 1, 10) = ?;
+                """,
+                (latest["date"],),
+            ).fetchone()
 
         latest["delta_persen"] = delta_persen
         latest["prev_total"] = prev_total
@@ -336,6 +688,7 @@ def get_history_traffic(
     source: str | None = None,
     sort_by: str | None = "timestamp_desc",
     search: str | None = None,
+    camera_id: str | None = None,
     page: int | None = None,
     per_page: int | None = None,
     db_path: Path | None = None,
@@ -343,8 +696,15 @@ def get_history_traffic(
     """Query data historis 15 menit untuk grafik, tabel terpaginasi, dan export CSV."""
     conn = get_connection(db_path)
     try:
+        cols = _table_columns(conn, "traffic_logs")
         where_clauses: list[str] = []
         params: list[Any] = []
+
+        use_cam = bool(camera_id and camera_id.strip() and "camera_id" in cols)
+        cam_val = camera_id.strip() if use_cam else ""
+        if use_cam:
+            where_clauses.append("camera_id = ?")
+            params.append(cam_val)
 
         target_date: datetime | None = None
         if date_str:
@@ -362,15 +722,27 @@ def get_history_traffic(
             "1h": 60 - 15,
         }
 
+        cam_where_only = "WHERE camera_id = ?" if use_cam else ""
+        cam_params_only: list[Any] = [cam_val] if use_cam else []
+
         if target_date is not None:
             if norm_range in range_minutes_map:
-                end_row = conn.execute(
-                    """
-                    SELECT MAX(timestamp) AS max_ts FROM traffic_logs
-                    WHERE substr(timestamp, 1, 10) = ?;
-                    """,
-                    (target_date.strftime("%Y-%m-%d"),),
-                ).fetchone()
+                if use_cam:
+                    end_row = conn.execute(
+                        """
+                        SELECT MAX(timestamp) AS max_ts FROM traffic_logs
+                        WHERE camera_id = ? AND substr(timestamp, 1, 10) = ?;
+                        """,
+                        (cam_val, target_date.strftime("%Y-%m-%d")),
+                    ).fetchone()
+                else:
+                    end_row = conn.execute(
+                        """
+                        SELECT MAX(timestamp) AS max_ts FROM traffic_logs
+                        WHERE substr(timestamp, 1, 10) = ?;
+                        """,
+                        (target_date.strftime("%Y-%m-%d"),),
+                    ).fetchone()
                 if end_row and end_row["max_ts"]:
                     end_dt = datetime.strptime(end_row["max_ts"], "%Y-%m-%d %H:%M:%S")
                     start_dt = end_dt - timedelta(minutes=range_minutes_map[norm_range])
@@ -389,7 +761,8 @@ def get_history_traffic(
                 params.append(target_date.strftime("%Y-%m-%d"))
         else:
             latest_row = conn.execute(
-                "SELECT MAX(timestamp) AS max_ts FROM traffic_logs;"
+                f"SELECT MAX(timestamp) AS max_ts FROM traffic_logs {cam_where_only};",
+                cam_params_only,
             ).fetchone()
             if latest_row and latest_row["max_ts"] and norm_range in range_minutes_map:
                 end_dt = datetime.strptime(latest_row["max_ts"], "%Y-%m-%d %H:%M:%S")
@@ -402,7 +775,6 @@ def get_history_traffic(
                     ]
                 )
 
-        # Normalisasi huruf & alias English/Indonesia ("LOW"/"sepi" -> "low", dll.)
         norm_status = normalize_status_key(status)
         if norm_status in ALLOWED_STATUSES:
             where_clauses.append("kepadatan = ?")
@@ -413,7 +785,6 @@ def get_history_traffic(
             where_clauses.append("LOWER(source) = ?")
             params.append(norm_source)
 
-        # Escape wildcard (\, %, _) pada LIKE
         if search and search.strip():
             escaped = _escape_like(search.strip().lower())
             q = f"%{escaped}%"
@@ -473,7 +844,8 @@ def get_history_traffic(
         records = [_format_row(r) for r in rows]
 
         bounds = conn.execute(
-            "SELECT MIN(substr(timestamp,1,10)) AS min_date, MAX(substr(timestamp,1,10)) AS max_date FROM traffic_logs;"
+            f"SELECT MIN(substr(timestamp,1,10)) AS min_date, MAX(substr(timestamp,1,10)) AS max_date FROM traffic_logs {cam_where_only};",
+            cam_params_only,
         ).fetchone()
 
         return {
@@ -503,6 +875,7 @@ def get_history_traffic(
                 "max": bounds["max_date"] if bounds else None,
             },
             "filters": {
+                "camera_id": cam_val,
                 "date": date_str or "",
                 "range": norm_range,
                 "status": norm_status if norm_status in ALLOWED_STATUSES else "",
@@ -516,38 +889,73 @@ def get_history_traffic(
 
 
 def get_recent_records(
-    limit: int = 96, db_path: Path | None = None
+    limit: int = 96,
+    db_path: Path | None = None,
+    camera_id: str | None = None,
 ) -> list[dict[str, Any]]:
     """Ambil N rekaman interval 15 menit terakhir secara kronologis (lama -> baru)."""
     conn = get_connection(db_path)
     try:
-        rows = conn.execute(
-            """
-            SELECT * FROM traffic_logs
-            ORDER BY timestamp DESC
-            LIMIT ?;
-            """,
-            (limit,),
-        ).fetchall()
+        cols = _table_columns(conn, "traffic_logs")
+        use_cam = bool(camera_id and camera_id.strip() and "camera_id" in cols)
+        if use_cam:
+            rows = conn.execute(
+                """
+                SELECT * FROM traffic_logs
+                WHERE camera_id = ?
+                ORDER BY timestamp DESC
+                LIMIT ?;
+                """,
+                (camera_id.strip(), limit),
+            ).fetchall()
+        else:
+            rows = conn.execute(
+                """
+                SELECT * FROM traffic_logs
+                ORDER BY timestamp DESC
+                LIMIT ?;
+                """,
+                (limit,),
+            ).fetchall()
         return [_format_row(r) for r in reversed(rows)]
     finally:
         conn.close()
 
 
-def get_stats(db_path: Path | None = None) -> dict[str, Any]:
+def get_stats(
+    db_path: Path | None = None,
+    camera_id: str | None = None,
+) -> dict[str, Any]:
     """Statistik ringkas kesehatan database."""
     conn = get_connection(db_path)
     try:
-        row = conn.execute(
-            """
-            SELECT COUNT(*) AS cnt,
-                   MIN(timestamp) AS min_ts,
-                   MAX(timestamp) AS max_ts
-            FROM traffic_logs;
-            """
-        ).fetchone()
+        cols = _table_columns(conn, "traffic_logs")
+        use_cam = bool(camera_id and camera_id.strip() and "camera_id" in cols)
+        if use_cam:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS cnt,
+                       SUM(CASE WHEN source = 'yolo' THEN 1 ELSE 0 END) AS yolo_cnt,
+                       MIN(timestamp) AS min_ts,
+                       MAX(timestamp) AS max_ts
+                FROM traffic_logs
+                WHERE camera_id = ?;
+                """,
+                (camera_id.strip(),),
+            ).fetchone()
+        else:
+            row = conn.execute(
+                """
+                SELECT COUNT(*) AS cnt,
+                       SUM(CASE WHEN source = 'yolo' THEN 1 ELSE 0 END) AS yolo_cnt,
+                       MIN(timestamp) AS min_ts,
+                       MAX(timestamp) AS max_ts
+                FROM traffic_logs;
+                """
+            ).fetchone()
         return {
-            "total_rows": int(row["cnt"]),
+            "total_rows": int(row["cnt"] or 0),
+            "yolo_rows": int(row["yolo_cnt"] or 0),
             "earliest": row["min_ts"],
             "latest": row["max_ts"],
         }

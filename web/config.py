@@ -1,14 +1,19 @@
 """Konfigurasi aplikasi Traffic Monitor — Simpang Lima, Jl. Asia Afrika, Bandung.
 
-Terintegrasi dengan model YOLO 5-kelas (`runs/detect/train/weights/best.pt`),
-metrik training (`runs/detect/train/results.csv`), HLS fMP4 pass-through proxy,
-dan skema 4 status kepadatan interval 15 menit sesuai `Traffic.csv`.
+Terintegrasi dengan:
+- Model YOLO 5-kelas (`runs/detect/train/weights/best.pt`)
+- Metrik training (`runs/detect/train/results.csv`)
+- Model prediksi XGBoost 4-horizon (`xgb_lalin.joblib`: 0/15/30/60 menit)
+- Proxy HLS pass-through & validasi URL SSRF-safe untuk multi-kamera dinamis
 """
 
 from __future__ import annotations
 
 import csv
+import hashlib
+import ipaddress
 import os
+import re
 from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
@@ -40,6 +45,8 @@ SENSITIVE_QUERY_KEYS = {
     "bearer",
 }
 
+ALLOWED_STREAM_SCHEMES = {"http", "https", "rtsp", "rtsps"}
+
 # Pemetaan 4 status Traffic.csv <-> label UI Bahasa Indonesia
 STATUS_LABELS: dict[str, str] = {
     "low": "Sepi",
@@ -58,6 +65,8 @@ STATUS_ALIASES: dict[str, str] = {
     "high": "high",
     "macet": "heavy",
 }
+
+_YOUTUBE_ID_RE = re.compile(r"^[A-Za-z0-9_-]{6,20}$")
 
 
 def normalize_status_key(raw: str | None) -> str:
@@ -109,6 +118,126 @@ def sanitize_stream_url(raw_url: str | None) -> str:
     return urlunsplit((parts.scheme, netloc, parts.path, clean_query, parts.fragment))
 
 
+def _is_blocked_host(hostname: str) -> bool:
+    """Blokir loopback, private, link-local, dan metadata IP untuk mencegah SSRF."""
+    host_low = hostname.strip().lower().rstrip(".")
+    if not host_low:
+        return True
+    if host_low in {"localhost", "localhost.localdomain", "metadata.google.internal"}:
+        return True
+    if host_low.endswith(".local") or host_low.endswith(".internal"):
+        return True
+
+    try:
+        ip = ipaddress.ip_address(host_low)
+        return bool(
+            ip.is_private
+            or ip.is_loopback
+            or ip.is_link_local
+            or ip.is_multicast
+            or ip.is_reserved
+            or ip.is_unspecified
+        )
+    except ValueError:
+        # Hostname DNS biasa (bukan IP literal) diizinkan
+        return False
+
+
+def to_youtube_embed_url(raw_url: str) -> str | None:
+    """Ubah link YouTube watch/live/youtu.be ke URL embed jika valid."""
+    try:
+        parts = urlsplit(raw_url.strip())
+    except ValueError:
+        return None
+    host = (parts.hostname or "").lower()
+    video_id = ""
+    if host in {"youtu.be", "www.youtu.be"}:
+        video_id = parts.path.strip("/").split("/")[0]
+    elif host.endswith("youtube.com"):
+        path = parts.path.strip("/")
+        if path.startswith("embed/"):
+            video_id = path.split("/", 1)[1].split("/")[0]
+        elif path.startswith("live/"):
+            video_id = path.split("/", 1)[1].split("/")[0]
+        elif path == "watch":
+            qs = dict(parse_qsl(parts.query))
+            video_id = qs.get("v", "")
+    if video_id and _YOUTUBE_ID_RE.match(video_id):
+        return f"https://www.youtube.com/embed/{video_id}"
+    return None
+
+
+def detect_stream_type(raw_url: str) -> str:
+    """Deteksi jenis stream dari URL CCTV (`hls` | `rtsp` | `youtube` | `video` | `mjpeg`)."""
+    low = (raw_url or "").strip().lower()
+    parsed_path = urlsplit(low).path
+    if to_youtube_embed_url(raw_url):
+        return "youtube"
+    if low.startswith(("rtsp://", "rtsps://")):
+        return "rtsp"
+    if parsed_path.endswith(".m3u8") or ".m3u8" in low:
+        return "hls"
+    if parsed_path.endswith((".mp4", ".webm", ".mkv", ".avi")):
+        return "video"
+    return "mjpeg"
+
+
+def validate_stream_url(
+    raw_url: str | None,
+    *,
+    allow_schemes: set[str] | None = None,
+    allow_private: bool | None = None,
+) -> tuple[bool, str, str]:
+    """Validasi URL CCTV yang dimasukkan user.
+
+    Return: `(is_valid, cleaned_url_or_empty, error_message)`
+    """
+    cleaned = (raw_url or "").strip()
+    if not cleaned:
+        return False, "", "URL CCTV tidak boleh kosong."
+    if len(cleaned) > 1024:
+        return False, "", "URL CCTV terlalu panjang (maks. 1024 karakter)."
+    if any(ch in cleaned for ch in ("\r", "\n", "\x00")):
+        return False, "", "URL CCTV mengandung karakter tidak valid."
+
+    try:
+        parts = urlsplit(cleaned)
+    except ValueError:
+        return False, "", "Format URL CCTV tidak valid."
+
+    scheme = (parts.scheme or "").lower()
+    allowed = allow_schemes or ALLOWED_STREAM_SCHEMES
+    if scheme not in allowed:
+        return (
+            False,
+            "",
+            f"Protokol '{scheme or '-'}' tidak didukung. Gunakan http, https, atau rtsp.",
+        )
+
+    if not parts.hostname:
+        return False, "", "URL CCTV harus memiliki hostname yang valid."
+
+    private_ok = (
+        Config.ALLOW_PRIVATE_CCTV_URLS if allow_private is None else allow_private
+    )
+    if not private_ok and _is_blocked_host(parts.hostname):
+        return (
+            False,
+            "",
+            "Alamat IP lokal/privat diblokir demi keamanan. Gunakan URL CCTV publik.",
+        )
+
+    return True, cleaned, ""
+
+
+def make_camera_id(url: str, preferred: str | None = None) -> str:
+    """Buat ID kamera deterministik dari URL CCTV."""
+    if preferred and re.match(r"^[A-Za-z0-9_-]{3,40}$", preferred.strip()):
+        return preferred.strip().upper()
+    digest = hashlib.sha1((url or "").strip().encode("utf-8")).hexdigest()[:8].upper()
+    return f"CAM-{digest}"
+
+
 class Config:
     """Pengaturan server, database, ATCS SP Lima, YOLO, dan XGBoost."""
 
@@ -117,6 +246,11 @@ class Config:
     DEBUG: bool = os.getenv("FLASK_DEBUG", "false").lower() in {"1", "true", "yes"}
     HOST: str = os.getenv("FLASK_HOST", "0.0.0.0")
     PORT: int = int(os.getenv("FLASK_PORT", "5000"))
+
+    # Keamanan proxy dinamis multi-CCTV
+    ALLOW_PRIVATE_CCTV_URLS: bool = os.getenv(
+        "ALLOW_PRIVATE_CCTV_URLS", "false"
+    ).lower() in {"1", "true", "yes"}
 
     # Database SQLite (siap migrasi ke MySQL)
     DB_ENGINE: str = os.getenv("DB_ENGINE", "sqlite").lower()
@@ -130,7 +264,7 @@ class Config:
 
     # Agregasi per 15 menit & horizon prediksi (0, 15, 30, 60 menit) sesuai xgb_lalin.joblib
     AGGREGATION_INTERVAL_SEC: int = int(os.getenv("AGGREGATION_INTERVAL_SEC", "900"))
-    PREDICTION_HORIZONS: list[int] = [15, 30, 60]
+    PREDICTION_HORIZONS: list[int] = [0, 15, 30, 60]
     SEED_INTERVALS_15M: int = int(os.getenv("SEED_INTERVALS_15M", "192"))
 
     # Stream & ATCS Bandung (Simpang Lima — Jl. Asia Afrika)
@@ -145,14 +279,14 @@ class Config:
     )
     CAMERA_HLS_URL: str = os.getenv(
         "CAMERA_HLS_URL",
-        "https://atcs-dishub.bandung.go.id:1990/SimpangLima/index.m3u8",
+        "https://atcs-dishub.bandung.go.id:1990/SimpangLima/video1_stream.m3u8",
     )
     CAMERA_YOUTUBE_URL: str = os.getenv("CAMERA_YOUTUBE_URL", "")
     CAMERA_MJPEG_SOURCE: str = os.getenv("CAMERA_MJPEG_SOURCE", "")
 
     # Encoding MJPEG ringan saat Box Deteksi / YOLO aktif
     MJPEG_MAX_WIDTH: int = int(os.getenv("MJPEG_MAX_WIDTH", "800"))
-    MJPEG_JPEG_QUALITY: int = int(os.getenv("MJPEG_JPEG_QUALITY", "68"))
+    MJPEG_JPEG_QUALITY: int = int(os.getenv("MJPEG_JPEG_QUALITY", "70"))
     MJPEG_TARGET_FPS: int = int(os.getenv("MJPEG_TARGET_FPS", "25"))
 
     # Rekaman lokal cadangan
@@ -184,7 +318,7 @@ class Config:
         "yes",
     }
 
-    # Metadata kamera Simpang Lima — Jl. Asia Afrika, Bandung
+    # Metadata kamera default: Simpang Lima — Jl. Asia Afrika, Bandung
     CAMERA_ID: str = os.getenv("CAMERA_ID", "ATCS-BDG-SPLIMA")
     CAMERA_NAME: str = os.getenv(
         "CAMERA_NAME", "Simpang Lima — Jl. Asia Afrika, Bandung"
@@ -209,9 +343,9 @@ class Config:
 
     # Ambang batas 4 status kepadatan per 15 menit (selaras distribusi Traffic.csv)
     DENSITY_THRESHOLDS: dict[str, int] = {
-        "low_max": int(os.getenv("THRESHOLD_LOW_MAX", "70")),       # < 70: low (Sepi)
-        "normal_max": int(os.getenv("THRESHOLD_NORMAL_MAX", "140")), # 70-139: normal (Lancar)
-        "high_max": int(os.getenv("THRESHOLD_HIGH_MAX", "200")),   # 140-199: high (Padat), >=200: heavy (Macet)
+        "low_max": int(os.getenv("THRESHOLD_LOW_MAX", "70")),         # < 70: low (Sepi)
+        "normal_max": int(os.getenv("THRESHOLD_NORMAL_MAX", "140")),  # 70-139: normal (Lancar)
+        "high_max": int(os.getenv("THRESHOLD_HIGH_MAX", "200")),      # 140-199: high (Padat), >=200: heavy (Macet)
     }
 
 
@@ -313,7 +447,6 @@ def get_public_camera_config() -> dict:
         active_url = safe_youtube_url
         effective_mode = "youtube" if active_url else "fallback"
     elif mode == "auto":
-        # Default polos: putar fMP4 HLS lewat pass-through proxy /hls_proxy/index.m3u8
         if safe_hls_url:
             active_url = safe_hls_url
             effective_mode = "hls"

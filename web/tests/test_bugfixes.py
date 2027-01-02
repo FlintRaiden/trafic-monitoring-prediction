@@ -330,6 +330,103 @@ class TestGraphifyBugfixes(unittest.TestCase):
                     sum(res["target"]["probabilities"].values()), 1.0, places=2
                 )
 
+    def test_12_multi_camera_crud_and_ssrf_validation(self) -> None:
+        """Pastikan kamera custom bisa ditambah, diaktifkan, diisolasi datanya, dan SSRF diblokir."""
+        # Blokir URL berbahaya / lokal
+        for bad_url in (
+            "http://127.0.0.1:8080/stream.m3u8",
+            "http://localhost/video.m3u8",
+            "http://192.168.1.10/live.m3u8",
+            "http://169.254.169.254/latest/meta-data/",
+            "file:///etc/passwd",
+        ):
+            r = self.client.post("/api/cameras", json={"url": bad_url})
+            self.assertEqual(r.status_code, 400, f"Seharusnya diblokir: {bad_url}")
+
+        # Blokir /hls_proxy_dynamic untuk IP privat
+        r_dyn_bad = self.client.get(
+            "/hls_proxy_dynamic?url=http://127.0.0.1/playlist.m3u8"
+        )
+        self.assertEqual(r_dyn_bad.status_code, 400)
+
+        # Tambah kamera publik valid
+        valid_url = "https://atcs-dishub.bandung.go.id:1990/BuahBatu/video1_stream.m3u8"
+        cam = db_module.upsert_camera(
+            url=valid_url, name="Simpang Buah Batu", location="Bandung", db_path=self.test_db
+        )
+        self.assertTrue(cam["id"].startswith("CAM-"))
+        self.assertEqual(cam["stream_type"], "hls")
+
+        # Isolasi data YOLO per kamera
+        saved = db_module.save_traffic_log(
+            camera_id=cam["id"],
+            camera_url=valid_url,
+            timestamp="2027-01-02 18:00:00",
+            motor=45,
+            mobil=30,
+            bus=5,
+            truk=3,
+            ambulance=1,
+            fps=18.5,
+            avg_confidence=0.78,
+            source="yolo",
+            note="Test tracking ID unik",
+            db_path=self.test_db,
+        )
+        self.assertEqual(saved["source"], "yolo")
+        self.assertEqual(saved["total"], 84)
+        self.assertEqual(saved["camera_id"], cam["id"])
+
+        hist_custom = db_module.get_history_traffic(
+            range_str="all", camera_id=cam["id"], db_path=self.test_db
+        )
+        self.assertEqual(hist_custom["pagination"]["total_items"], 1)
+
+        hist_default = db_module.get_history_traffic(
+            range_str="all", camera_id=config_module.Config.CAMERA_ID, db_path=self.test_db
+        )
+        self.assertGreaterEqual(hist_default["pagination"]["total_items"], 180)
+
+        # Kamera default tidak boleh dihapus
+        ok_del_def, _ = db_module.delete_camera(
+            config_module.Config.CAMERA_ID, db_path=self.test_db
+        )
+        self.assertFalse(ok_del_def)
+
+        # Kamera custom boleh dihapus
+        ok_del, _ = db_module.delete_camera(cam["id"], db_path=self.test_db)
+        self.assertTrue(ok_del)
+
+    def test_13_predict_always_includes_current_prediction_and_dynamic_rewrite(self) -> None:
+        """Pastikan /api/traffic/predict selalu menyertakan current_prediction (+0 mnt)."""
+        r = self.client.get("/api/traffic/predict?horizon=30")
+        self.assertEqual(r.status_code, 200)
+        data = r.get_json()
+        self.assertIn("current_prediction", data)
+        self.assertEqual(data["current_prediction"]["step_minutes"], 0)
+        self.assertIn("kepadatan", data["current_prediction"])
+
+        # Verifikasi rewrite dynamic HLS playlist
+        base = "https://atcs-dishub.bandung.go.id:1990/Dago/video1_stream.m3u8"
+        playlist = '#EXTM3U\n#EXT-X-MAP:URI="init.mp4"\nseg1.mp4\n'
+        rewritten = app_module._rewrite_dynamic_m3u8_playlist(playlist, base)
+        self.assertIn("/hls_proxy_dynamic?url=", rewritten)
+        self.assertIn("Dago%2Finit.mp4", rewritten)
+        self.assertIn("Dago%2Fseg1.mp4", rewritten)
+
+    def test_14_index_renders_multi_cctv_and_new_theme(self) -> None:
+        """Pastikan dashboard HTML memuat form input CCTV, panel YOLO, & prediksi +0 mnt."""
+        r = self.client.get("/")
+        self.assertEqual(r.status_code, 200)
+        html = r.get_data(as_text=True)
+        self.assertIn('id="form-add-camera"', html)
+        self.assertIn('id="input-camera-url"', html)
+        self.assertIn('id="camera-select"', html)
+        self.assertIn('id="pred-now-badge"', html)
+        self.assertIn('data-value="0"', html)
+        self.assertIn('id="btn-start-yolo"', html)
+        self.assertIn('id="btn-flush-slot"', html)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
